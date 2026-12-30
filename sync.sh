@@ -3,11 +3,11 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SKILLS_DIR="$REPO_DIR/plugins/my-skills/skills"
-TARGET_DIRS=(
-  "$HOME/.claude/skills"  # Claude Code
-  "$HOME/.agents/skills"  # Codex, Cursor, Gemini CLI など
-)
+PLUGIN_DIR="$REPO_DIR/plugins/my-skills"
+COMMON_SKILLS_DIR="$PLUGIN_DIR/skills"         # 全AI共通
+CLAUDE_SKILLS_DIR="$PLUGIN_DIR/skills-claude"  # Claude限定
+CLAUDE_TARGET_DIR="$HOME/.claude/skills"       # Claude Code
+AGENTS_TARGET_DIR="$HOME/.agents/skills"       # Codex, Cursor, Gemini CLI など
 
 pull_latest() {
   if ! git -C "$REPO_DIR" rev-parse --abbrev-ref '@{upstream}' >/dev/null 2>&1; then
@@ -21,7 +21,7 @@ pull_latest() {
 # このリポジトリを指すリンクだけを消す（ほかのスキルには触らない）
 remove_old_links() {
   local target_dir="$1"
-  find "$target_dir" -maxdepth 1 -type l -lname "$SKILLS_DIR/*" -delete
+  find "$target_dir" -maxdepth 1 -type l -lname "$PLUGIN_DIR/*" -delete
 }
 
 link_skill() {
@@ -34,18 +34,26 @@ link_skill() {
   ln -s "$skill_dir" "$link_path"
 }
 
+link_skills() {
+  local source_dir="$1" target_dir="$2"
+  for skill_file in "$source_dir"/*/SKILL.md; do
+    link_skill "$(dirname "$skill_file")" "$target_dir"
+  done
+}
+
+# 使い方: sync_target <置き場> <リンク元>...
 sync_target() {
   local target_dir="$1"
-  local skill_files=("$SKILLS_DIR"/*/SKILL.md)
+  local source_dirs=("${@:2}")
   mkdir -p "$target_dir"
   remove_old_links "$target_dir"
-  for skill_file in "${skill_files[@]}"; do
-    link_skill "$(dirname "$skill_file")" "$target_dir"
+  for source_dir in "${source_dirs[@]}"; do
+    link_skills "$source_dir" "$target_dir"
   done
   echo "synced: $target_dir"
 }
 
+shopt -s nullglob  # スキルが1つもないフォルダは何もしない
 pull_latest
-for target_dir in "${TARGET_DIRS[@]}"; do
-  sync_target "$target_dir"
-done
+sync_target "$CLAUDE_TARGET_DIR" "$COMMON_SKILLS_DIR" "$CLAUDE_SKILLS_DIR"
+sync_target "$AGENTS_TARGET_DIR" "$COMMON_SKILLS_DIR"
