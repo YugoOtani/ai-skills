@@ -1,17 +1,17 @@
  ---
 name: mini-loop
-description: mini-suggestで候補を出し、採否をAskUserQuestionで確認し、採用分をmini-implで実装して次の候補を出す、というループを回す。microtaskを連続で進めたいときに使う。
+description: mini-suggestで候補を出し、採否をAskUserQuestionで確認し、採用分を実装して次の候補を出す、というループを回す。microtaskを連続で進めたいときに使う。
 ---
 
 # 目的
 
-`mini-suggest` → 採否確認 → `mini-impl` → `mini-suggest` → … のループを回し、ユーザーが各候補の採否を答えるだけで実装を進められるようにする。
+`mini-suggest` → 採否確認 → `mini-suggest` → … のループを回し、ユーザーが各候補の採否を答えるだけで実装を進められるようにする。
 
-このスキル自身は候補の生成も実装もしない。生成は `mini-suggest`、実装は `mini-impl` の手順に従う。
+このスキル自身は候補の生成も実装もしない。生成は `mini-suggest`の手順に従う。
 
 # 他スキルの呼び出し
 
-`mini-suggest` と `mini-impl` はSkillツールで呼ぶ。
+`mini-suggest` はSkillツールで呼ぶ。
 
 呼べない場合は `.claude/skills/<名前>/SKILL.md`（なければ `~/.claude/skills/<名前>/SKILL.md`）を読み、その手順に従う。
 
@@ -83,7 +83,7 @@ AskUserQuestionが使えない場合は、`採用: 1,3 / 不採用: 2（理由�
 
 ## 5. 実装する
 
-採用された候補を `mini-impl` の手順で実装する。
+採用された候補を実装する。
 
 - 複数あれば番号順に実装する。
 - 修正指示つきのものは指示を反映する。
