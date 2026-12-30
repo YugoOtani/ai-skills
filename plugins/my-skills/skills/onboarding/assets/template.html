@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{title}}</title>
+<style>
+:root{--bg:#fbfbf9;--fg:#20262d;--sub:#5f6973;--line:#c8cfd6;--band:#eef1f1;--card:#fff;--on:#0f6b62;--onbg:#dff0ed;--hi:#0f6b62;--hifg:#fff;--mid:#cfe8e3;--midfg:#0d4a44;--low:#e8ebed;--lowfg:#5f6973}
+@media(prefers-color-scheme:dark){:root{--bg:#15191c;--fg:#e5e9ec;--sub:#a2adb6;--line:#4a555e;--band:#1e2529;--card:#252c31;--on:#74cfc2;--onbg:#17393a;--hi:#74cfc2;--hifg:#0e2422;--mid:#1f4d4a;--midfg:#c5ebe5;--low:#2b3238;--lowfg:#a2adb6}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.75 "Hiragino Sans","Noto Sans JP","Yu Gothic UI",sans-serif}
+button,summary{font:inherit;color:inherit;cursor:pointer}button:focus-visible,summary:focus-visible{outline:3px solid var(--on);outline-offset:2px}
+code,.code{font-family:ui-monospace,Consolas,monospace;font-size:.93em}
+.tabs{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line)}
+.tabs div{max-width:900px;margin:auto;padding:8px 22px 0;display:flex;gap:4px 24px;overflow-x:auto}
+.tabs button{flex:none;background:none;border:0;border-bottom:3px solid transparent;padding:6px 0 8px;font-size:15px;color:var(--sub)}
+.tabs [aria-current]{border-color:var(--on);color:var(--fg);font-weight:700}
+main{max-width:900px;margin:auto;padding:28px 22px 60px}
+h1{font-size:23px;line-height:1.5;margin:0 0 20px}h2{font-size:16px;margin:30px 0 8px;color:var(--on)}h2:first-child{margin-top:0}
+p{margin:0 0 12px}
+.fig{overflow-x:auto;margin-bottom:8px}.fig svg{display:block;width:100%;min-width:min(var(--w),560px);height:auto;max-width:var(--w)}
+svg text{font-size:14px;fill:var(--fg)}svg .label{font-size:12.5px;fill:var(--sub);stroke:var(--bg);stroke-width:5px;paint-order:stroke;stroke-linejoin:round}
+svg .shape{fill:var(--card);stroke:var(--line);stroke-width:1.3}svg .edge{stroke:var(--sub);stroke-width:1.3;fill:none}svg .limit{fill:var(--onbg);stroke:var(--on);stroke-width:1.5}
+svg .go{cursor:pointer}svg .go:hover .shape,svg .go:focus .shape{stroke:var(--on);stroke-width:2.5}svg .bold{font-weight:700}svg .life{stroke:var(--line);stroke-dasharray:4 4}svg .dash{stroke-dasharray:5 4}
+
+.qa{border-top:1px solid var(--line);padding:14px 0}.qa:first-child{border:0;padding-top:0}.qa p{margin:0}.qa .q{font-weight:700;margin-bottom:4px}
+table{width:100%;border-collapse:collapse}td{border-top:1px solid var(--line);padding:9px 14px 9px 0;vertical-align:top}td:first-child{width:34%;font-weight:700;overflow-wrap:anywhere}
+.term{background:none;border:0;border-bottom:1.5px dotted var(--on);padding:0}.tip{display:block;background:var(--band);border-radius:5px;padding:6px 10px;margin:6px 0;font-size:14px;font-weight:400}
+.notes{border-top:1px solid var(--line);margin-top:28px;padding-top:10px;font-size:14px;color:var(--sub)}
+/* 重要度は、ファイル名の色の濃さだけで表す */
+.file{font:600 14px/1.5 ui-monospace,Consolas,monospace;border-radius:4px;padding:2px 8px;overflow-wrap:anywhere}
+.高{background:var(--hi);color:var(--hifg)}.中{background:var(--mid);color:var(--midfg)}.低{background:var(--low);color:var(--lowfg)}
+.tree,.tree ul{list-style:none;margin:0;padding:0}.tree ul{margin-left:9px;padding-left:20px;border-left:1px solid var(--line)}
+.node{display:grid;grid-template-columns:14px minmax(0,max-content) minmax(0,1fr);gap:0 10px;align-items:baseline;padding:5px 0}
+.tree summary{list-style:none}.tree summary::-webkit-details-marker{display:none}
+.tree summary .node::before{content:"▸";color:var(--on)}.tree details[open]>summary .node::before{content:"▾"}.leaf::before{content:""}
+@media(max-width:640px){main{padding:18px 13px 40px}.tabs div{padding:6px 13px 0;gap:4px 18px}h1{font-size:20px}.tree ul{padding-left:12px}.node{grid-template-columns:14px minmax(0,1fr)}.node .text{grid-column:2}.node .file{justify-self:start}}
+</style></head><body><nav class="tabs"><div id="tabs"></div></nav><main id="page"></main>
+<script>
+const DATA={{data}};
+const SOURCE=DATA["ソースファイル"],TOOL=DATA["何をする道具か"],LEVELS=["高","中","低"];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+const plain=s=>s.replace(/`/g,"");
+const glossary=new Map(Object.values(DATA["用語集"]).flat().map(([name,meaning])=>[plain(name),meaning]));
+const modules=new Set(SOURCE["ツリー"].map(node=>node["名前"]));
+let notes=[];
+
+/* ---- 文章 ---- */
+const termButton=(word,label)=>`<button class="term" data-term="${word}">${label}</button>`;
+const codeText=source=>esc(source).replace(/`([^`]+)`/g,"<code>$1</code>");
+function inline(source){
+  return esc(source).replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,(_,word,note)=>{
+    if(!note)return termButton(word,word);
+    notes.push([word,note]);
+    return `${word}<sup>*${notes.length}</sup>`;
+  }).replace(/`([^`]+)`/g,(_,name)=>glossary.has(name)?termButton(name,`<code>${name}</code>`):`<code>${name}</code>`);
+}
+const fileName=item=>`<span class="file ${item["重要度"]}" title="重要度: ${item["重要度"]}">${esc(item["名前"])}</span>`;
+
+/* ---- 図 ---- */
+const BOX={w:146,h:50,line:19},CELL={w:262,h:118},PAD=22;
+const ARROW=`<defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10" fill="none" stroke="var(--sub)" stroke-width="1.6"/></marker></defs>`;
+const svg=(w,h,body)=>`<div class="fig"><svg viewBox="0 0 ${w} ${h}" style="--w:${w}px" role="img">${ARROW}${body}</svg></div>`;
+const centered=(x,y,text,cls="")=>`<text x="${x}" y="${y}" text-anchor="middle" class="${cls}">${esc(text)}</text>`;
+function edgePoint(from,to){
+  const dx=to.x-from.x,dy=to.y-from.y,scale=Math.min(from.w/2/Math.abs(dx||1e-9),from.h/2/Math.abs(dy||1e-9));
+  return {x:from.x+dx*scale,y:from.y+dy*scale};
+}
+function drawEdge(from,to,label,paired){
+  const start=edgePoint(from,to),end=edgePoint(to,from),length=Math.hypot(end.x-start.x,end.y-start.y)||1;
+  const shift=paired?11:0,sx=-(end.y-start.y)/length*shift,sy=(end.x-start.x)/length*shift;
+  const middle={x:(start.x+end.x)/2+sx*3.2,y:(start.y+end.y)/2+sy},level=Math.abs(end.y-start.y)<1;
+  return `<line class="edge" marker-end="url(#tip)" x1="${start.x+sx}" y1="${start.y+sy}" x2="${end.x+sx}" y2="${end.y+sy}"/>`+(label?centered(middle.x,middle.y+(level?-7:4),label,"label"):"");
+}
+function drawNode(n){
+  if(n.kind==="人")return `<g class="edge"><circle cx="${n.x}" cy="${n.y-22}" r="8"/><path d="M${n.x} ${n.y-14}v18M${n.x-13} ${n.y-7}h26M${n.x-10} ${n.y+17}l10 -13l10 13"/></g>${centered(n.x,n.y+35,n.name)}`;
+  const top=n.y-n.h/2,left=n.x-n.w/2,radius=n.kind==="状態"?n.h/2:6;
+  const fields=(n.fields||[]).map((f,i)=>`<text class="code" x="${left+12}" y="${top+47+i*BOX.line}">${esc(f)}</text>`).join("");
+  const rule=n.fields?`<path class="shape" d="M${left} ${top+30}h${n.w}"/>`:"";
+  const body=`<rect class="shape ${n.kind==="外部"?"dash":""}" x="${left}" y="${top}" width="${n.w}" height="${n.h}" rx="${radius}"/>${rule}${centered(n.x,n.fields?top+20:n.y+5,n.name,"bold")}${fields}`;
+  return n.page?`<g class="go" tabindex="0" role="link" data-page="${n.page}">${body}</g>`:body;
+}
+function graph(nodes,edges,boundary){
+  const placed=new Map(nodes.map(n=>{
+    const h=n.kind==="人"?86:n.fields?36+n.fields.length*BOX.line+4:BOX.h;
+    return [n.id,{...n,h,w:n.kind==="人"?70:BOX.w,x:PAD+BOX.w/2+(n.col-1)*CELL.w,y:PAD+48+(n.row-1)*CELL.h}];
+  }));
+  const all=[...placed.values()],width=Math.max(...all.map(n=>n.x+BOX.w/2))+PAD,height=Math.max(...all.map(n=>n.y+n.h/2))+PAD;
+  const has=(a,b)=>edges.some(e=>e[0]===a&&e[1]===b);
+  const inside=all.filter(n=>n.inside);
+  const frame=inside.length?(()=>{const x=Math.min(...inside.map(n=>n.x))-BOX.w/2-14,y=Math.min(...inside.map(n=>n.y))-BOX.h/2-14;
+    return `<rect class="limit" rx="9" x="${x}" y="${y}" width="${Math.max(...inside.map(n=>n.x))+BOX.w/2+14-x}" height="${Math.max(...inside.map(n=>n.y))+BOX.h/2+14-y}"/>`})():"";
+  return svg(width,height,frame+edges.map(([a,b,label])=>drawEdge(placed.get(a),placed.get(b),label,has(b,a))).join("")+all.map(drawNode).join(""));
+}
+function sequence(names,steps){
+  const gap=190,x=id=>PAD+BOX.w/2+names.findIndex(n=>n.id===id)*gap,width=PAD*2+BOX.w+(names.length-1)*gap,top=PAD+34,rowH=40,height=top+30+steps.length*rowH;
+  const lives=names.map(n=>`<line class="life" x1="${x(n.id)}" x2="${x(n.id)}" y1="${top}" y2="${height-10}"/>`).join("");
+  const heads=names.map(n=>drawNode({...n,x:x(n.id),y:PAD+17,w:BOX.w,h:34})).join("");
+  const arrows=steps.map(([a,b,label],i)=>{const y=top+36+i*rowH;return `<line class="edge" marker-end="url(#tip)" x1="${x(a)}" x2="${x(b)}" y1="${y}" y2="${y}"/>${centered((x(a)+x(b))/2,y-7,`${i+1}. ${label}`,"label")}`}).join("");
+  return svg(width,height,lives+heads+arrows);
+}
+const drawnNode=([name,row,col,fields])=>({id:name,name,row,col,fields,page:modules.has(name)?esc(name):""});
+function umlFigure(figure){
+  if(figure["種類"]==="シーケンス図")return sequence(figure["登場"].map(name=>drawnNode([name])),figure["手順"]);
+  const kind=figure["種類"]==="状態遷移図"?"状態":"";
+  return graph(figure["箱"].map(box=>({...drawnNode(box),kind})),figure["矢印"]);
+}
+const umlTitle=figure=>esc([figure["種類"],figure["場面"]||figure["対象"]].filter(Boolean).join(": "));
+
+/* ---- 画面。種類と順番は、ここにあるものだけ ---- */
+function toolPage(){
+  const node=(n,inside)=>({id:n["名前"],name:n["名前"],kind:n["種類"],row:n["段"],col:n["列"],inside});
+  const nodes=[...TOOL["人と外部"].map(n=>node(n,false)),...TOOL["部品"].map(n=>node(n,true))];
+  return `<h1>${esc(TOOL["一言"])}</h1>${graph(nodes,TOOL["矢印"])}`;
+}
+const qaPage=()=>DATA["前提知識"].map(x=>`<div class="qa"><p class="q text">${inline(x["問い"])}</p><p class="text">${inline(x["答え"])}</p></div>`).join("");
+const termRow=([name,meaning])=>`<tr><td>${codeText(name)}</td><td>${codeText(meaning)}</td></tr>`;
+const termsPage=()=>Object.entries(DATA["用語集"]).filter(([,rows])=>rows.length).map(([kind,rows])=>`<h2>${esc(kind)}</h2><table>${rows.map(termRow).join("")}</table>`).join("");
+const byLevel=(a,b)=>LEVELS.indexOf(a["重要度"])-LEVELS.indexOf(b["重要度"]);
+const fileRow=item=>`<tr><td>${fileName(item)}</td><td class="text">${inline(item["説明"])}</td></tr>`;
+const filesPage=()=>DATA["アプリ以外のファイル"].map(group=>`<h2>${esc(group["役割"])}</h2><table>${[...group["ファイル"]].sort(byLevel).map(fileRow).join("")}</table>`).join("");
+function treeNode(node){
+  const row=leaf=>`<div class="node ${leaf?"leaf":""}">${fileName(node)}<span class="text">${inline(node["説明"])}</span></div>`;
+  if(!node["中身"])return `<li>${row(true)}</li>`;
+  return `<li><details data-node="${esc(node["名前"])}"><summary>${row(false)}</summary><ul>${node["中身"].map(treeNode).join("")}</ul></details></li>`;
+}
+const umlPage=()=>DATA["UML"].map(figure=>`<h2>${umlTitle(figure)}</h2>${umlFigure(figure)}`).join("");
+const sourcePage=()=>(SOURCE["場所"]&&`<h2>${esc(SOURCE["場所"])}</h2>`)+`<ul class="tree">${SOURCE["ツリー"].map(treeNode).join("")}</ul>`;
+const PAGES=[["tool","何をする道具か",toolPage],["qa","前提知識",qaPage],["terms","用語集",termsPage],["files","アプリ以外のファイル",filesPage],["uml","UML",umlPage],["source","ソースファイル",sourcePage]];
+
+/* ---- 操作 ---- */
+function draw(){
+  const [id,,body]=PAGES.find(([key])=>key===location.hash.slice(1))||PAGES[0];
+  notes=[];
+  const content=body(),footnotes=notes.map(([word,note],i)=>`<p>*${i+1} ${word}: ${note}</p>`).join("");
+  $("tabs").innerHTML=PAGES.map(([key,name])=>`<button data-tab="${key}" ${key===id?'aria-current="page"':""}>${name}</button>`).join("");
+  $("page").innerHTML=content+(footnotes&&`<div class="notes">${footnotes}</div>`);
+  document.querySelector("[aria-current]").scrollIntoView({block:"nearest",inline:"nearest"});
+}
+function toggleTip(button){
+  const host=button.closest(".text"),open=host.querySelector(".tip"),word=button.dataset.term;
+  const same=open&&open.dataset.word===word;
+  if(open)open.remove();
+  if(!same)host.insertAdjacentHTML("beforeend",`<span class="tip" data-word="${esc(word)}">${esc(word)}: ${codeText(glossary.get(word))}</span>`);
+}
+// 図のモジュールから、ソースファイルの画面へ移って該当箇所を開く
+let opening="";
+function openNode(name){
+  const node=[...document.querySelectorAll(".tree>li>details")].find(d=>d.dataset.node===name);
+  if(!node)return;
+  node.open=true;
+  node.scrollIntoView({block:"center"});
+}
+function activate(event){
+  const tab=event.target.closest("[data-tab]"),term=event.target.closest("[data-term]"),module=event.target.closest("[data-page]");
+  if(tab)location.hash=tab.dataset.tab;
+  if(term){event.preventDefault();toggleTip(term);}
+  if(module){opening=module.dataset.page;location.hash="source";}
+}
+document.addEventListener("click",activate);
+document.addEventListener("keydown",event=>{if(event.key==="Enter"&&event.target.closest("g[data-page]"))activate(event);});
+addEventListener("hashchange",()=>{draw();scrollTo(0,0);openNode(opening);opening="";});
+draw();
+</script></body></html>

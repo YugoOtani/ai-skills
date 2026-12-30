@@ -1,0 +1,12 @@
+{
+  "name": "yugo-skills",
+  "owner": { "name": "YugoOtani" },
+  "description": "自作スキルの個人用マーケットプレイス",
+  "plugins": [
+    {
+      "name": "my-skills",
+      "source": "./plugins/my-skills",
+      "description": "自作スキル一式"
+    }
+  ]
+}
