@@ -2,7 +2,9 @@
 """土台編のJSONをHTMLにする。
 エラー(HTMLを作らない): 決めた構造にない項目、実在しないパス、用語集にない語
 警告(HTMLは作る): 個数や長さが目安を超えている、図の配置が見づらい
-使い方: build.py onboarding.json onboarding.html [--repo リポジトリ]"""
+使い方:
+  build.py onboarding.json onboarding.html [--repo リポジトリ]
+  build.py onboarding.json --check [--repo リポジトリ]    HTMLを作らず、問題をJSONで出す"""
 import argparse, html, json, re, sys
 from collections import Counter
 from pathlib import Path
@@ -291,32 +293,61 @@ def stop_if_errors():
         sys.exit(1)
 
 
+def print_check(run):
+    """検査の結果をJSONで出す。検査を始められない理由も、エラーとして出す"""
+    try:
+        run()
+    except SystemExit as stop:
+        errors.append(str(stop.code))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as problem:
+        errors.append(f"読み込めない: {problem}")
+    result = {"エラー": list(dict.fromkeys(errors)), "警告": list(dict.fromkeys(warnings))}
+    print(json.dumps(result, ensure_ascii=False, indent=1))
+    sys.exit(1 if errors else 0)
+
+
 def render(data):
     shown = {key: value for key, value in data.items() if key != "コミット"}
     parts = {"title": html.escape(data["名前"]), "data": json.dumps(shown, ensure_ascii=False).replace("<", "\\u003c")}
     return re.sub(r"\{\{(title|data)\}\}", lambda m: parts[m[1]], TEMPLATE.read_text(encoding="utf-8"))
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("content", type=Path)
-    parser.add_argument("output", type=Path)
-    parser.add_argument("--repo", type=Path, help="省くと、パスと名前が実在するかは確かめない")
-    args = parser.parse_args()
-    data = json.loads(args.content.read_text(encoding="utf-8"))
-
+def check(data, repo):
+    """問題は errors と warnings に入る"""
     STRUCTURE(data, "全体")
-    stop_if_errors()
+    if errors:
+        return
     check_arrows("何をする道具か", *tool_graph(data["何をする道具か"]))
     for figure in data["UML"]:
         check_arrows(figure["種類"], *graph_of(figure))
     check_terms(data)
-    if args.repo:
-        check_paths(data, args.repo.resolve())
-        check_code_names(data, args.repo.resolve())
-    stop_if_errors()
+    if repo:
+        check_paths(data, repo)
+        check_code_names(data, repo)
+    if not errors:
+        lint(data)
 
-    lint(data)
+
+def load_json(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("content", type=Path)
+    parser.add_argument("output", type=Path, nargs="?")
+    parser.add_argument("--repo", type=Path, help="省くと、パスと名前が実在するかは確かめない")
+    parser.add_argument("--check", action="store_true", help="HTMLを作らず、問題をJSONで出す")
+    args = parser.parse_args()
+    repo = args.repo.resolve() if args.repo else None
+    if args.check:
+        print_check(lambda: check(load_json(args.content), repo))
+    if not args.output:
+        parser.error("HTMLを作るには、出力先が要る")
+
+    data = load_json(args.content)
+    check(data, repo)
+    stop_if_errors()
     args.output.write_text(render(data), encoding="utf-8")
     print(f"{args.output} を作成")
     if warnings:

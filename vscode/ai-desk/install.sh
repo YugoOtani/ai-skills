@@ -5,4 +5,4 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 npm ci
 npm run package
-code --install-extension plan-review.vsix --force
+code --install-extension ai-desk.vsix --force

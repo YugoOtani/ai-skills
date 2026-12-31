@@ -2,12 +2,15 @@
 """タスクのJSONを、仕様とコードにつないでHTMLにする。
 エラー(HTMLを作らない): 決めた構造にない項目、実在しない場所、用語集にない語、仕様と合わない番号や観点、受け持つタスクのないテスト観点
 警告(HTMLは作る): 個数や長さの目安、どのタスクにも出ない仕様、計画だけが触る場所
-使い方: build_tasks.py タスク.json タスク.html --repo リポジトリ [--spec 仕様のJSON] [--base onboardingのJSONかHTML] [--plan plan.json]
+使い方:
+  build_tasks.py タスク.json タスク.html --repo リポジトリ [--spec 仕様のJSON] [--base onboardingのJSONかHTML] [--plan plan.json]
+  build_tasks.py タスク.json --check --repo リポジトリ    HTMLを作らず、問題をJSONで出す
 --spec を省くと、タスク.json と同じ名前の仕様を .ai/docs/specs/ から探す"""
 import argparse, html, json, re, sys
 from collections import Counter
 from pathlib import Path
 
+from based_on import record_answers
 from comments import SLASH, mark_for
 from plan_places import places_in_plan
 
@@ -146,10 +149,28 @@ def names_in(glossary):
 
 
 # ---- 仕様とのつながり ----
+def has_texts(rows, names):
+    return isinstance(rows, list) and all(isinstance(row, dict) and all(isinstance(row.get(name), str) for name in names) for row in rows)
+
+
+def check_spec_shape(spec):
+    """タスクが使う項目だけを見る。仕様そのものの検査は spec-qa がする"""
+    if not isinstance(spec, dict) or not has_texts(spec.get("仕様"), ("番号", "問い", "決め方")) or not has_texts(spec.get("テスト観点"), ("観点",)):
+        errors.append("仕様: 形が崩れている。先に spec-qa の検査を通す")
+
+
+def unanswered_in(spec):
+    return [q["番号"] for q in spec["仕様"] if q["決め方"] == OPEN]
+
+
+def unchosen_in(spec):
+    return [f"仕様のテスト観点「{x['観点']}」: 案が選ばれていない。先に spec-qa の --serve で選んでもらう" for x in spec["テスト観点"] if "選択肢" in x and "選んだ案" not in x]
+
+
 def check_spec(spec):
     """決まっていないことが残る仕様からは、タスクを作らない"""
-    errors.extend(f"仕様 {q['番号']}: まだ答えがない。先に spec-qa で決める" for q in spec["仕様"] if q["決め方"] == OPEN)
-    errors.extend(f"仕様のテスト観点「{x['観点']}」: 案が選ばれていない。先に spec-qa の --serve で選んでもらう" for x in spec["テスト観点"] if "選択肢" in x and "選んだ案" not in x)
+    errors.extend(f"仕様 {name}: まだ答えがない。先に spec-qa で決める" for name in unanswered_in(spec))
+    errors.extend(unchosen_in(spec))
 
 
 def check_tasks(tasks, spec):
@@ -330,6 +351,20 @@ def stop_if_errors():
         sys.exit(1)
 
 
+def print_check(run):
+    """検査の結果をJSONで出す。検査を始められない理由も、エラーとして出す"""
+    unanswered = []
+    try:
+        unanswered = run()
+    except SystemExit as stop:
+        errors.append(str(stop.code))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as problem:
+        errors.append(f"読み込めない: {problem}")
+    result = {"エラー": list(dict.fromkeys(errors)), "警告": list(dict.fromkeys(warnings)), "未決": unanswered}
+    print(json.dumps(result, ensure_ascii=False, indent=1))
+    sys.exit(1 if errors else 0)
+
+
 def shown_spec(spec):
     questions = {q["番号"]: {"問い": q["問い"], "答え": q["答え"]} for q in spec["仕様"]}
     chosen = {x["観点"]: x["選んだ案"] for x in spec["テスト観点"] if "選んだ案" in x}
@@ -341,23 +376,14 @@ def render(data, title):
     return re.sub(r"\{\{(title|data)\}\}", lambda m: parts[m[1]], (ASSETS / "template.html").read_text(encoding="utf-8"))
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("content", type=Path)
-    parser.add_argument("output", type=Path)
-    parser.add_argument("--repo", type=Path, required=True)
-    parser.add_argument("--spec", type=Path, help="spec-qa のJSON")
-    parser.add_argument("--base", type=Path, help="onboarding のJSONかHTML。省くと .ai/docs/ から探す")
-    parser.add_argument("--plan", type=Path, help="plan-impl の plan.json。載せ忘れた場所を探すときだけ使う")
-    args = parser.parse_args()
-    repo = args.repo.resolve()
+def load_sources(args, repo):
     spec_path = first_file([args.spec or repo / DEFAULT_SPECS / f"{args.content.stem}.json"], "仕様が見つからない。先に spec-qa で決めるか、JSONの場所を --spec に渡す")
     base_path = first_file([args.base] if args.base else [repo / name for name in DEFAULT_BASES], "onboarding が見つからない。先に作るか、JSONかHTMLの場所を --base に渡す")
-    data, spec, base = load_json(args.content), load_json(spec_path), load_base(base_path)
+    return load_json(args.content), spec_path, load_json(spec_path), load_base(base_path)
 
-    STRUCTURE(data, "全体")
-    check_spec(spec)
-    stop_if_errors()
+
+def check_content(data, spec, base, repo):
+    """タスクの中身を、仕様とコードと用語集に照らす。載せるコードを返す"""
     check_tasks(data[TASKS], spec)
     check_reading(data)
     for scene in data[FLOW]:
@@ -368,6 +394,46 @@ def main():
     check_overlap([line_range(block["場所"]) for block in blocks_of(data)])
     code = {value: read_code(value, repo) for value in places_of(data)}
     check_terms(page_texts(data), names_in(base["用語集"]), {line_range(value)[0] for value in places_of(data)})
+    return code
+
+
+def check_only(args, repo):
+    """仕様に残っている、答えのない問いの番号を返す。タスクの問題ではないので、エラーにしない"""
+    data, _, spec, base = load_sources(args, repo)
+    STRUCTURE(data, "全体")
+    check_spec_shape(spec)
+    if errors:
+        return []
+    warnings.extend(unchosen_in(spec))
+    check_content(data, spec, base, repo)
+    if not errors:
+        lint(data)
+    return unanswered_in(spec)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("content", type=Path)
+    parser.add_argument("output", type=Path, nargs="?")
+    parser.add_argument("--repo", type=Path, required=True)
+    parser.add_argument("--spec", type=Path, help="spec-qa のJSON")
+    parser.add_argument("--base", type=Path, help="onboarding のJSONかHTML。省くと .ai/docs/ から探す")
+    parser.add_argument("--plan", type=Path, help="plan-impl の plan.json。載せ忘れた場所を探すときだけ使う")
+    parser.add_argument("--check", action="store_true", help="HTMLを作らず、問題をJSONで出す")
+    args = parser.parse_args()
+    repo = args.repo.resolve()
+    if args.check:
+        print_check(lambda: check_only(args, repo))
+    if not args.output:
+        parser.error("HTMLを作るには、出力先が要る")
+
+    data, spec_path, spec, base = load_sources(args, repo)
+    STRUCTURE(data, "全体")
+    check_spec_shape(spec)
+    stop_if_errors()
+    check_spec(spec)
+    stop_if_errors()
+    code = check_content(data, spec, base, repo)
     stop_if_errors()
 
     if args.plan:
@@ -377,6 +443,8 @@ def main():
     marks = {block["場所"]: comment_mark(block["場所"], repo) for block in blocks_of(data)}
     page = render({**shown, "仕様": shown_spec(spec), "用語集": base["用語集"], "抜き出し": code, "コメントの記号": marks}, spec["機能"])
     args.output.write_text(page, encoding="utf-8")
+    used = {name for task in data[TASKS] for name in task["仕様"]}
+    record_answers(spec_path, spec, "タスク", used)
     print(f"{args.output} を作成")
     if warnings:
         print(f"警告 {len(warnings)}件:", *(f"- {w}" for w in dict.fromkeys(warnings)), sep="\n")

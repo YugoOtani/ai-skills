@@ -5,10 +5,12 @@
 使い方:
   build_spec.py 仕様.json 仕様.html --repo リポジトリ [--base onboardingのJSONかHTML]
   build_spec.py 仕様.json 仕様.html --repo リポジトリ --serve    テスト観点を画面で選び、JSONに保存する
+  build_spec.py 仕様.json --check --repo リポジトリ    HTMLを作らず、問題と答えのない問いをJSONで出す
   build_spec.py 仕様.json --affected Q3    Q3の答えを変えたときに見直すものを出す"""
 import argparse, html, json, re, sys
 from pathlib import Path
 
+from based_on import record_answers
 from choose import serve
 
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
@@ -175,8 +177,12 @@ def check_questions(questions):
         seen.add(q["番号"])
 
 
+def unanswered_of(questions):
+    return [q for q in questions if q["決め方"] == OPEN]
+
+
 def check_answered(questions):
-    errors.extend(f"{q['番号']}: まだ答えがない。本人に聞いてからHTMLを作る「{q['問い']}」" for q in questions if q["決め方"] == OPEN)
+    errors.extend(f"{q['番号']}: まだ答えがない。本人に聞いてからHTMLを作る「{q['問い']}」" for q in unanswered_of(questions))
 
 
 def check_tests(data):
@@ -269,6 +275,20 @@ def stop_if_errors():
         sys.exit(1)
 
 
+def print_check(run):
+    """検査の結果をJSONで出す。検査を始められない理由も、エラーとして出す"""
+    unanswered = []
+    try:
+        unanswered = run()
+    except SystemExit as stop:
+        errors.append(str(stop.code))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as problem:
+        errors.append(f"読み込めない: {problem}")
+    result = {"エラー": list(dict.fromkeys(errors)), "警告": list(dict.fromkeys(warnings)), "未決": unanswered}
+    print(json.dumps(result, ensure_ascii=False, indent=1))
+    sys.exit(1 if errors else 0)
+
+
 def print_affected(data, changed):
     """前提をたどり、答えを変えたときに見直す問いとテスト観点を出す"""
     questions = questions_of(data)
@@ -295,7 +315,7 @@ def unchosen(data):
     return [n for n, x in enumerate(data["テスト観点"], 1) if "選択肢" in x and "選んだ案" not in x]
 
 
-def load_checked(content, repo, glossary):
+def load_checked(content, repo, glossary, allow_unanswered=False):
     """読み込んで検査する。問題は errors と warnings に入る"""
     errors.clear()
     warnings.clear()
@@ -304,7 +324,8 @@ def load_checked(content, repo, glossary):
     if errors:
         return data
     check_questions(questions_of(data))
-    check_answered(questions_of(data))
+    if not allow_unanswered:
+        check_answered(questions_of(data))
     check_tests(data)
     texts = list(texts_of(data))
     check_inner_names(texts, names_in(glossary.get(CODE_NAMES, [])))
@@ -316,6 +337,13 @@ def load_checked(content, repo, glossary):
     return data
 
 
+def check_only(content, repo, base):
+    """答えのない問いの番号を返す。質問している途中なので、エラーにしない"""
+    glossary = load_glossary(find_base(base, repo))
+    data = load_checked(content, repo, glossary, allow_unanswered=True)
+    return [] if errors else [q["番号"] for q in unanswered_of(questions_of(data))]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("content", type=Path)
@@ -323,6 +351,7 @@ def main():
     parser.add_argument("--repo", type=Path)
     parser.add_argument("--base", type=Path, help="onboarding のJSONかHTML。省くと .ai/docs/ から探す")
     parser.add_argument("--serve", action="store_true")
+    parser.add_argument("--check", action="store_true", help="HTMLを作らず、問題をJSONで出す")
     parser.add_argument("--affected", metavar="Q番号")
     args = parser.parse_args()
 
@@ -334,6 +363,10 @@ def main():
         stop_if_errors()
         print_affected(data, args.affected)
         return
+    if args.check:
+        if not args.repo:
+            parser.error("検査には --repo が要る")
+        print_check(lambda: check_only(args.content, args.repo.resolve(), args.base))
     if not args.output or not args.repo:
         parser.error("HTMLを作るには、出力先と --repo が要る")
     repo = args.repo.resolve()
@@ -347,6 +380,8 @@ def main():
         data = load_checked(args.content, repo, glossary)
         stop_if_errors()
     args.output.write_text(render(data, glossary), encoding="utf-8")
+    used = {name for test in data["テスト観点"] for name in test["もと"]}
+    record_answers(args.content, data, "テスト観点", used)
     print(f"{args.output} を作成")
     if unchosen(data):
         print("まだ選んでいないテスト観点:", *unchosen(data))

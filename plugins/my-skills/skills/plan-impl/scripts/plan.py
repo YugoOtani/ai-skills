@@ -6,9 +6,11 @@
 import argparse, json, os, re, shutil, subprocess, sys
 from pathlib import Path
 
+from based_on import record_answers
 from scenes import SCENES, STEPS, check_scenes
 
 BASE, DONE = "plan-base", "plan-done"  # 作業場所の中だけで使う印とブランチ
+PLANS_FOLDER = (".ai", "plans")  # 本人に見せる計画の置き場。ほかの場所は下書き
 OWN_FOLDER = ".ai/"  # 資料の置き場。実装の差分には含めない
 LONG_STATEMENT = 8  # 1文がこれより長ければ、文をまとめていないか確かめる
 NOTE_KEYS = ("判断点", "仕様", "検証")
@@ -268,6 +270,7 @@ def build(args):
     options = {"仕様": str(args.spec.resolve()) if args.spec else None, "テスト": args.test}
     head = {"機能": args.title or plan.resolve().name, "コミット": base, "作業場所": str(work), **{k: v for k, v in options.items() if v}}
     write_plan(plan, head, steps)
+    record_plan(plan)
     report(plan, steps, missing, warnings)
 
 
@@ -285,6 +288,22 @@ def stop_if(problems):
     if problems:
         print("エラー(何も作っていない):", *(f"- {p}" for p in problems), sep="\n")
         sys.exit(1)
+
+
+def used_questions(steps):
+    """手順か、文のwhyが使っている仕様の番号"""
+    sources = [source for step in steps for item in step["文"] for source in item.get("もと", [])]
+    return {name for step in steps for name in step["仕様"]} | {source for source in sources if NUMBER.match(source)}
+
+
+def record_plan(plan):
+    """計画が使った答えを控える。下書きは、差し替えたときに控える"""
+    if plan.resolve().parent.parts[-len(PLANS_FOLDER):] != PLANS_FOLDER:
+        return
+    saved = load(plan / "plan.json", {})
+    spec_path = Path(saved["仕様"]) if saved.get("仕様") else None
+    if spec_path and spec_path.is_file():
+        record_answers(spec_path, load(spec_path, None), "計画", used_questions(saved["手順"]))
 
 
 def step_markdown(step):
