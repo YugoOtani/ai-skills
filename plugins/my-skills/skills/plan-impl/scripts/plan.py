@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """一括実装を、最小差分の並びにする。リポジトリのコードは変えない。
   plan.py start  作業場所 --repo リポジトリ              今のコードを写した作業場所を作る
-  plan.py build  計画フォルダ --work 作業場所 [--spec 仕様.json] [--draft]
-                                                       plan.json と plan.md を作る。--draft は、whyがそろう前に作るとき"""
-import argparse, json, re, shutil, subprocess, sys
+  plan.py build  計画フォルダ --work 作業場所 [--spec 仕様.json] [--test テストのコマンド] [--draft]
+                                                       plan.json と plan.md を作る。--draft は、whyと図がそろう前に作るとき"""
+import argparse, json, os, re, shutil, subprocess, sys
 from pathlib import Path
 
-BASE, DONE, STEPS = "plan-base", "plan-done", "plan-steps"  # 作業場所の中だけで使う印とブランチ
+from scenes import SCENES, STEPS, check_scenes
+
+BASE, DONE = "plan-base", "plan-done"  # 作業場所の中だけで使う印とブランチ
 OWN_FOLDER = ".ai/"  # 資料の置き場。実装の差分には含めない
 LONG_STATEMENT = 8  # 1文がこれより長ければ、文をまとめていないか確かめる
 NOTE_KEYS = ("判断点", "仕様", "検証")
@@ -35,7 +37,10 @@ def load(path, default):
 
 
 def save(path, data):
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    """書きかけを読まれないように、できてから置き換える"""
+    draft = path.with_name(path.name + ".tmp")
+    draft.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    os.replace(draft, path)
 
 
 # ---- start ----
@@ -256,10 +261,24 @@ def build(args):
         step["文"], lacking = attach_whys(step, whys.get(step["変更内容"], []), temporary_lines(steps, index), problems)
         missing.extend(lacking)
         warnings.extend(f"手順{step['番号']}: 1文にしては長い「{x['文'].splitlines()[0].strip()}」" for x in step["文"] if len(x["文"].strip().splitlines()) > LONG_STATEMENT)
+    if not args.draft:
+        check_diagram(work, plan, steps, problems, warnings)
     stop_if(problems + ([] if args.draft else missing))
     base = git_text(work, "log", "-1", "--format=%s", BASE).strip()
-    write_plan(plan, {"機能": args.title or plan.resolve().name, "コミット": base, **({"仕様": str(args.spec)} if spec else {})}, steps)
+    options = {"仕様": str(args.spec.resolve()) if args.spec else None, "テスト": args.test}
+    head = {"機能": args.title or plan.resolve().name, "コミット": base, "作業場所": str(work), **{k: v for k, v in options.items() if v}}
+    write_plan(plan, head, steps)
     report(plan, steps, missing, warnings)
+
+
+def check_diagram(work, plan, steps, problems, warnings):
+    scenes = load(plan / SCENES, None)
+    if scenes is None:
+        problems.append(f"{SCENES} がない")
+        return
+    wrong, doubtful = check_scenes(work, scenes, steps)
+    problems.extend(wrong)
+    warnings.extend(doubtful)
 
 
 def stop_if(problems):
@@ -300,6 +319,7 @@ def main():
     one.add_argument("plan", type=Path)
     one.add_argument("--work", type=Path, required=True)
     one.add_argument("--spec", type=Path)
+    one.add_argument("--test")
     one.add_argument("--title")
     one.add_argument("--draft", action="store_true")
     one.set_defaults(run=build)

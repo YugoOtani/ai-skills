@@ -22,4 +22,5 @@ cd ~/ai-skills
 
 - `.claude-plugin/marketplace.json`：チャット版に登録するときの目録
 - `plugins/my-skills/`：スキルを束ねたプラグイン
+- `vscode/`：スキルと組み合わせて使うVS Code拡張。入れ方は各フォルダのREADMEを見る（`sync.sh` では入らない）
 - `sync.sh`：pullして `~/.claude/skills` と `~/.agents/skills` にリンクを張る
