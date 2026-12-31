@@ -10,6 +10,7 @@ BASE, DONE, STEPS = "plan-base", "plan-done", "plan-steps"  # 作業場所の中
 OWN_FOLDER = ".ai/"  # 資料の置き場。実装の差分には含めない
 LONG_STATEMENT = 8  # 1文がこれより長ければ、文をまとめていないか確かめる
 NOTE_KEYS = ("判断点", "仕様", "検証")
+NEEDS = "前提: "  # 先に要る手順。1行に1つ、変更内容を書く
 GUESS = "推測"
 NUMBER = re.compile(r"^Q[1-9]\d*$")
 PLACE = re.compile(r"^(.+?):(\d+)-(\d+)$")
@@ -76,7 +77,8 @@ def start(args):
 def read_message(message):
     title, *rest = message.strip().splitlines()
     notes = dict(line.split(": ", 1) for line in rest if line.startswith(tuple(f"{key}: " for key in NOTE_KEYS)))
-    return {"変更内容": title, **notes, "仕様": notes.get("仕様", "").split()}
+    needs = [line.removeprefix(NEEDS).strip() for line in rest if line.startswith(NEEDS)]
+    return {"変更内容": title, **notes, "仕様": notes.get("仕様", "").split(), "前提": needs}
 
 
 def read_rows(patch):
@@ -95,7 +97,7 @@ def read_rows(patch):
                 files.append(current)
         elif hunk:
             old, new = int(hunk[1]), int(hunk[2])
-            current["行"].append(["@", 0, ""])
+            current["行"].append(["@", new - old, ""])
         elif current and line[:1] in (" ", "+", "-"):
             current["行"].append([line[0], old if line[0] == "-" else new, line[1:]])
             old += line[0] != "+"
@@ -109,8 +111,41 @@ def read_steps(work):
     for number, commit in enumerate(commits, 1):
         patch = git_text(work, "diff", "--no-color", "--no-ext-diff", "--no-renames", "--binary", f"{commit}^", commit)
         message = read_message(git_text(work, "log", "-1", "--format=%B", commit))
-        steps.append({"番号": number, **message, "差分": patch, "ファイル": read_rows(patch)})
+        steps.append({"番号": number, **message, "コミット": commit, "差分": patch, "ファイル": read_rows(patch)})
+    titles = {step["コミット"]: step["変更内容"] for step in steps}
+    for step in steps:
+        touched = {titles[commit] for commit in touched_commits(work, step["コミット"]) if commit in titles}
+        step["先に当てる"] = [title for title in titles.values() if title in touched]
+        step["前提"] = [title for title in titles.values() if title in touched | set(step["前提"])] + [x for x in step["前提"] if x not in titles.values()]
     return steps
+
+
+def touched_commits(work, commit):
+    """変えた行と、そのすぐ隣の行を書いたコミット。これがないと差分を当てられない"""
+    found = set()
+    patch = git_text(work, "diff", "--no-color", "--no-ext-diff", "--no-renames", "-U1", f"{commit}^", commit)
+    for file in read_rows(patch):
+        existing = subprocess.run(["git", "-C", str(work), "blame", "-s", "-l", f"{commit}^", "--", file["ファイル"]], capture_output=True)
+        writers = [line.split()[0].lstrip("^") for line in existing.stdout.decode("utf-8", errors="replace").splitlines()]
+        old = old_numbers(file["行"])
+        found |= {writers[n - 1] for n in old if 1 <= n <= len(writers)}
+    return found
+
+
+def old_numbers(rows):
+    """差分の前からある行の、変更前の行番号"""
+    shift, numbers = 0, []
+    for kind, number, _ in rows:
+        if kind == "@":
+            shift = number
+        elif kind == "-":
+            numbers.append(number)
+            shift -= 1
+        elif kind == "+":
+            shift += 1
+        else:
+            numbers.append(number - shift)
+    return numbers
 
 
 # ---- build: whyを文に結び付ける ----
@@ -164,6 +199,8 @@ def check_steps(work, steps, problems):
     titles = [step["変更内容"] for step in steps]
     problems.extend(f"同じ変更内容が2回ある: {title}" for title in sorted({t for t in titles if titles.count(t) > 1}))
     problems.extend(f"手順{step['番号']}: 差分がない" for step in steps if not step["差分"].strip())
+    for index, step in enumerate(steps):
+        problems.extend(f"手順{step['番号']}: 前提が、これより前の手順にない「{need}」" for need in step["前提"] if need not in titles[:index])
 
 
 def check_whys(work, whys, steps, questions, problems):
@@ -234,6 +271,7 @@ def stop_if(problems):
 def step_markdown(step):
     notes = [f"{key}: {step[key]}" for key in ("判断点", "検証") if key in step]
     refs = [f"仕様: {' '.join(step['仕様'])}"] if step["仕様"] else []
+    refs += [f"前提: {need}" for need in step["前提"]]
     # 差分の中に ``` があっても囲みが切れないように、それより長い記号で囲む
     fence = "`" * max(3, 1 + max(map(len, re.findall("`+", step["差分"])), default=0))
     return "\n\n".join([f"### {step['番号']}. {step['変更内容']}", *notes, *refs, f"{fence}diff\n{step['差分'].rstrip()}\n{fence}"])
