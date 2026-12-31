@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{title}}</title>
+<style>
+:root{--bg:#fbfbf9;--fg:#20262d;--sub:#5f6973;--line:#c8cfd6;--band:#eef1f1;--card:#fff;--on:#0f6b62;--onbg:#dff0ed}
+@media(prefers-color-scheme:dark){:root{--bg:#15191c;--fg:#e5e9ec;--sub:#a2adb6;--line:#4a555e;--band:#1e2529;--card:#252c31;--on:#74cfc2;--onbg:#17393a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.75 "Hiragino Sans","Noto Sans JP","Yu Gothic UI",sans-serif}
+button,summary{font:inherit;color:inherit;cursor:pointer}button:focus-visible,summary:focus-visible{outline:3px solid var(--on);outline-offset:2px}
+code,.code{font-family:ui-monospace,Consolas,monospace;font-size:.93em}
+.tabs{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line)}
+.tabs div{max-width:900px;margin:auto;padding:8px 22px 0;display:flex;gap:4px 24px;overflow-x:auto}
+.tabs button{flex:none;background:none;border:0;border-bottom:3px solid transparent;padding:6px 0 8px;font-size:15px;color:var(--sub)}
+.tabs [aria-current]{border-color:var(--on);color:var(--fg);font-weight:700}
+main{max-width:900px;margin:auto;padding:28px 22px 60px}
+h1{font-size:23px;line-height:1.5;margin:0 0 20px}h2{font-size:16px;margin:30px 0 8px;color:var(--on)}h2:first-child{margin-top:0}
+p{margin:0 0 12px}
+.fig{overflow-x:auto;margin-bottom:8px}.fig svg{display:block;width:100%;min-width:min(var(--w),560px);height:auto;max-width:var(--w)}
+svg text{font-size:14px;fill:var(--fg)}svg .label{font-size:12.5px;fill:var(--sub);stroke:var(--bg);stroke-width:5px;paint-order:stroke;stroke-linejoin:round}
+svg .shape{fill:var(--card);stroke:var(--line);stroke-width:1.3}svg .edge{stroke:var(--sub);stroke-width:1.3;fill:none}
+svg .bold{font-weight:700}svg .life{stroke:var(--line);stroke-dasharray:4 4}
+
+.qa{border-top:1px solid var(--line);padding:14px 0}.qa:first-child{border:0;padding-top:0}.qa p{margin:0}.qa .q{font-weight:700;margin-bottom:4px}
+.term{background:none;border:0;border-bottom:1.5px dotted var(--on);padding:0}.tip{display:block;background:var(--band);border-radius:5px;padding:6px 10px;margin:6px 0;font-size:14px;font-weight:400}
+.notes{border-top:1px solid var(--line);margin-top:28px;padding-top:10px;font-size:14px;color:var(--sub)}
+.place{margin:4px 0}.place summary{color:var(--on);font-size:14px;width:fit-content;max-width:100%;overflow-wrap:anywhere}
+pre{margin:6px 0 10px;background:var(--band);border-radius:6px;padding:12px;overflow-x:auto;font:12.5px/1.65 ui-monospace,Consolas,monospace}
+.item{border-top:1px solid var(--line);padding:12px 0}.item:first-child,h2+.item{border-top:0;padding-top:0}.item p{margin:0 0 4px}.item ul{margin:4px 0;padding-left:1.3em}.item .q{font-weight:700}
+svg .hit{fill:transparent}
+/* コードの画面: 図は動かず、コードだけが流れる */
+.scenes{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}.scenes button{background:none;border:1px solid var(--line);border-radius:6px;padding:3px 11px;font-size:14px;color:var(--sub);text-align:left}
+.scenes [aria-pressed=true]{border-color:var(--on);background:var(--onbg);color:var(--fg);font-weight:700}
+main.wide{max-width:1440px}.reading{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,7fr);gap:32px;align-items:start}
+.still{position:sticky;top:64px;max-height:calc(100vh - 80px);overflow:auto;background:var(--bg)}.still .fig{margin:0}
+.still [data-step]{cursor:pointer}.still .now .edge{stroke:var(--on);stroke-width:2.6}.still .now .label{fill:var(--on);font-weight:700}.still .now .hit{fill:var(--onbg)}
+.block{margin-bottom:34px}.reading .block:last-child{min-height:calc(100vh - 100px)}.block h2{margin:0;font-size:16px;color:var(--fg)}
+.at{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;font-size:13px;color:var(--sub);margin-bottom:6px}
+.source{background:var(--band);border-radius:6px;padding:12px 14px;overflow-x:auto;font:13px/1.7 ui-monospace,Consolas,"Noto Sans Mono CJK JP",monospace;tab-size:4}
+.line{white-space:pre;min-height:1.7em}.no{display:inline-block;width:4ch;color:var(--sub);opacity:.6;user-select:none}
+/* 書き足したコメント。行番号がなく、色が違うので、元からあるコメントと見分けられる */
+.comment{color:var(--on);padding-left:calc(4ch + var(--indent) + var(--mark));text-indent:calc(-1*var(--mark))}.comment[hidden]{display:none}.comment *{text-indent:0}
+.unit+.unit .comment:first-child{margin-top:6px}.comment .tip{background:var(--card);color:var(--fg);padding:2px 8px;margin:2px 0;font-size:12.5px;width:fit-content}.reason{color:var(--sub)}
+.why{background:none;border:0;padding:0 6px;margin-left:6px;font-size:11px;color:var(--sub);opacity:.7}.why:hover,.why[aria-expanded=true]{color:var(--on);opacity:1}
+.still h2{margin:0 0 6px}
+.jump{background:none;border:0;padding:0;color:var(--on);font:14px ui-monospace,Consolas,monospace;overflow-wrap:anywhere;text-align:left}
+@media(min-width:1001px){.still .fig svg{min-width:0}}
+@media(max-width:1000px){.reading{display:block}.still{top:46px;max-height:40vh;border-bottom:1px solid var(--line);margin-bottom:18px;z-index:1}}
+@media(max-width:640px){main{padding:18px 13px 40px}.tabs div{padding:6px 13px 0;gap:4px 18px}h1{font-size:20px}}
+/* タスク */
+.task{border-top:1px solid var(--line)}.task>summary{list-style:none;display:grid;grid-template-columns:14px 1.6em minmax(0,1fr);gap:0 8px;align-items:baseline;padding:13px 0;font-weight:700}
+.task>summary::-webkit-details-marker{display:none}.task>summary::before{content:"▸";color:var(--on)}.task[open]>summary::before{content:"▾"}
+.inside{padding:0 0 22px calc(14px + 1.6em + 16px)}.inside h2{font-size:14px;margin:18px 0 6px}.inside h2:first-child{margin-top:0}
+.decided{margin-bottom:10px}.decided .ask{font-size:14px;color:var(--sub)}
+.inside ul{margin:0;padding-left:1.3em}.inside li{margin-bottom:6px}.chosen{display:block;font-weight:700}
+.reads{display:flex;flex-direction:column;gap:6px;align-items:flex-start}.after{font-size:14px;color:var(--sub);margin:0 0 12px}
+@media(max-width:640px){.inside{padding-left:22px}}
+</style></head><body><nav class="tabs"><div id="tabs"></div></nav><main id="page"></main>
+<script>
+const DATA={{data}};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+const plain=s=>s.replace(/`/g,"");
+const glossary=new Map(Object.values(DATA["用語集"]).flat().map(([name,meaning])=>[plain(name),meaning]));
+let notes=[];
+
+/* ---- 文章 ---- */
+const termButton=(word,label)=>`<button class="term" data-term="${word}">${label}</button>`;
+const codeText=source=>esc(source).replace(/`([^`]+)`/g,"<code>$1</code>");
+function inline(source){
+  return esc(source).replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,(_,word,note)=>{
+    if(!note)return termButton(word,word);
+    notes.push([word,note]);
+    return `${word}<sup>*${notes.length}</sup>`;
+  }).replace(/`([^`]+)`/g,(_,name)=>glossary.has(name)?termButton(name,`<code>${name}</code>`):`<code>${name}</code>`);
+}
+
+/* ---- 図 ---- */
+const PAD=22;
+const ARROW=`<defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0L10 5L0 10" fill="none" stroke="var(--sub)" stroke-width="1.6"/></marker></defs>`;
+const svg=(w,h,body)=>`<div class="fig"><svg viewBox="0 0 ${w} ${h}" style="--w:${w}px" role="img">${ARROW}${body}</svg></div>`;
+const centered=(x,y,text,cls="")=>`<text x="${x}" y="${y}" text-anchor="middle" class="${cls}">${esc(text)}</text>`;
+function sequence(names,steps,{gap,boxWidth,rowHeight}){
+  const x=id=>PAD+boxWidth/2+names.findIndex(n=>n.id===id)*gap,last=names[names.length-1].id,room=steps.some(([a,b])=>a===last&&b===last)?Math.max(0,165-boxWidth/2-PAD):0,width=PAD*2+boxWidth+(names.length-1)*gap+room,top=PAD+34,height=top+30+steps.length*rowHeight;
+  const lives=names.map(n=>`<line class="life" x1="${x(n.id)}" x2="${x(n.id)}" y1="${top}" y2="${height-10}"/>`).join("");
+  const heads=names.map(n=>`<rect class="shape" x="${x(n.id)-boxWidth/2}" y="${PAD}" width="${boxWidth}" height="34" rx="6"/>${centered(x(n.id),PAD+22,n.name,"bold")}`).join("");
+  const arrows=steps.map(([a,b,label],i)=>{
+    const y=top+36+i*rowHeight,left=Math.min(x(a),x(b));
+    if(a===b)return `<g data-step="${i+1}"><rect class="hit" x="${left}" y="${y-22}" width="${gap*.9}" height="${rowHeight-6}"/><path class="edge" marker-end="url(#tip)" d="M${left} ${y-12}h22v14h-20"/><text class="label" x="${left+30}" y="${y-1}">${i+1}. ${esc(label)}</text></g>`;
+    return `<g data-step="${i+1}"><rect class="hit" x="${left}" y="${y-25}" width="${Math.abs(x(a)-x(b))}" height="${rowHeight-6}"/><line class="edge" marker-end="url(#tip)" x1="${x(a)}" x2="${x(b)}" y1="${y}" y2="${y}"/>${centered((x(a)+x(b))/2,y-7,`${i+1}. ${label}`,"label")}</g>`;
+  }).join("");
+  return svg(width,height,lives+heads+arrows);
+}
+
+/* ---- 画面。種類と順番は、ここにあるものだけ。中身が空の画面は出ない ---- */
+const TASKS=DATA["タスク"],SPEC=DATA["仕様"],SCENES=DATA["既存の処理"],RELATED=DATA["関連する処理"],WIDE_TABS=["flow"];
+const ROOMY={gap:150,boxWidth:132,rowHeight:38},TIGHT={gap:122,boxWidth:110,rowHeight:36},ROOMY_MAX=4;
+let sceneIndex=0;
+
+/* タスク: 仕様とテスト観点は、仕様のJSONの文をそのまま出す。用語集の語は、画面ごとに最初の1回だけリンクにする */
+const linked=new Set(),opened=new Set([0]);
+const NAMES=[...glossary.keys()].sort((a,b)=>b.length-a.length).map(name=>name.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"));
+const TOKEN=new RegExp(["`[^`]+`",...NAMES].join("|"),"g");
+function specText(source){
+  let html="",from=0;
+  for(const match of source.matchAll(TOKEN)){
+    const [word]=match,name=plain(word),label=word[0]==="`"?`<code>${esc(name)}</code>`:esc(name);
+    html+=esc(source.slice(from,match.index))+(glossary.has(name)&&!linked.has(name)?termButton(esc(name),label):label);
+    linked.add(name);
+    from=match.index+word.length;
+  }
+  return html+esc(source.slice(from));
+}
+const decided=name=>`<div class="decided"><div class="ask text">${specText(SPEC["問い"][name]["問い"])}</div><div class="text">${specText(SPEC["問い"][name]["答え"])}</div></div>`;
+const testItem=test=>`<li class="text">${specText(test)}${SPEC["選んだ案"][test]?`<span class="chosen">${specText(SPEC["選んだ案"][test])}</span>`:""}</li>`;
+// 読むコードは、図の矢印か断片の見出しで呼ぶ
+function readItem(place){
+  const step=SCENES.flatMap(s=>s["手順"]).find(x=>x["場所"]===place&&x["まとまり"]),block=RELATED.find(x=>x["場所"]===place);
+  return `<button class="jump" data-jump="${step?"flow":"related"}" data-to="${esc(place)}">${esc(step?step["すること"]:block["見出し"])} →</button>`;
+}
+const numberOf=name=>TASKS.findIndex(task=>task["タスク"]===name)+1;
+function taskHtml(task,i){
+  const before=(task["先に"]||[]).map(numberOf).join("、");
+  const section=(title,items,wrap)=>items.length?`<h2>${title}</h2>${wrap(items)}`:"";
+  return `<details class="task" data-task="${i}" ${opened.has(i)?"open":""}><summary><span>${i+1}</span><span>${codeText(task["タスク"])}</span></summary><div class="inside">`
+    +(before&&`<p class="after">${before} のあと</p>`)
+    +section("仕様",task["仕様"],x=>x.map(decided).join(""))
+    +section("テスト観点",task["テスト観点"],x=>`<ul>${x.map(testItem).join("")}</ul>`)
+    +section("読むコード",task["読む"],x=>`<div class="reads">${x.map(readItem).join("")}</div>`)+`</div></details>`;
+}
+const taskPage=()=>`<h1>${codeText(SPEC["機能"])}</h1>${TASKS.map(taskHtml).join("")}`;
+const qaPage=()=>DATA["前提知識"].map(x=>`<div class="qa"><p class="q text">${inline(x["問い"])}</p><p class="text">${inline(x["答え"])}</p></div>`).join("");
+const codeBlock=place=>`<details class="place"><summary><code>${esc(place)}</code></summary><pre>${esc(DATA["抜き出し"][place])}</pre></details>`;
+
+/* 既存の処理と関連する処理: まとまりごとに what をその言語のコメントとして挟み、why は押したときだけ出す */
+function unitsOf(block){
+  const [,start]=block["場所"].match(/:(\d+)-/),lines=(DATA["抜き出し"][block["場所"]]||"").split("\n"),first=Number(start);
+  return block["まとまり"].map(([from,what,why],i,all)=>{
+    const until=i+1<all.length?all[i+1][0]:first+lines.length;
+    return {what,why,from,lines:lines.slice(from-first,until-first)};
+  });
+}
+function commentHtml(source,[open,close=""],indent,{cls="",tail=""}={}){
+  return `<div class="comment text ${cls}" style="--indent:${indent}ch;--mark:${open.length+1}ch" ${cls?"hidden":""}>${esc(open)} ${inline(source)}${close&&` ${esc(close)}`}${tail}</div>`;
+}
+function unitHtml(unit,mark){
+  const codeLine=unit.lines.find(line=>line.trim())||"",indent=codeLine.replace(/\t/g,"    ").search(/\S|$/);
+  const button=unit.why?`<button class="why" aria-expanded="false">why</button>`:"";
+  const comments=commentHtml(unit.what,mark,indent,{tail:button})+(unit.why?commentHtml(`why: ${unit.why}`,mark,indent,{cls:"reason"}):"");
+  return `<div class="unit">${comments}${unit.lines.map((line,i)=>`<div class="line"><span class="no">${unit.from+i}</span>${esc(line)}</div>`).join("")}</div>`;
+}
+function blockHtml(block,title,step=""){
+  const mark=DATA["コメントの記号"][block["場所"]];
+  const code=block["まとまり"]?`<div class="source">${unitsOf(block).map(unit=>unitHtml(unit,mark)).join("")}</div>`:sameCode(block["場所"]);
+  return `<section class="block" data-for="${step}" data-place="${esc(block["場所"])}"><h2>${esc(title)}</h2><div class="at"><code>${esc(block["場所"])}</code></div>${code}</section>`;
+}
+// 前の場面と同じ処理は、コードを繰り返さず、そこへ移るリンクにする
+function sameCode(place){
+  const scene=SCENES.findIndex(s=>s["手順"].some(step=>step["場所"]===place&&step["まとまり"])),step=SCENES[scene]["手順"].findIndex(x=>x["場所"]===place);
+  return `<button class="jump" style="font-family:inherit" data-jump="flow" data-to="${esc(place)}">「${esc(SCENES[scene]["場面"])}」の${step+1}と同じ →</button>`;
+}
+function flowPage(){
+  const scene=SCENES[sceneIndex],steps=scene["手順"],people=scene["登場"].map(name=>({id:name,name}));
+  const arrows=steps.map(step=>[step["から"],step["へ"],step["すること"]]);
+  const heading=SCENES.length>1?`<div class="scenes">${SCENES.map((s,i)=>`<button data-scene="${i}" aria-pressed="${i===sceneIndex}">${esc(s["場面"])}</button>`).join("")}</div>`:`<h2>${esc(scene["場面"])}</h2>`;
+  return `<div class="reading"><div class="still">${heading}${sequence(people,arrows,people.length>ROOMY_MAX?TIGHT:ROOMY)}</div><div>${steps.map((step,i)=>blockHtml(step,`${i+1}. ${step["すること"]}`,i+1)).join("")}</div></div>`;
+}
+const relatedPage=()=>RELATED.map(block=>blockHtml(block,block["見出し"])).join("");
+
+// どちらかの画面に出ている範囲なら、同じコードを出さずにそこへ移るリンクにする
+const rangeOf=place=>{const [,path,start,end]=place.match(/^(.+):(\d+)-(\d+)$/);return {path,start:Number(start),end:Number(end)};};
+const holds=(outer,inner)=>outer.path===inner.path&&outer.start<=inner.start&&inner.end<=outer.end;
+const shownBlocks=[...SCENES.flatMap(s=>s["手順"].filter(b=>b["まとまり"]).map(b=>["flow",b["場所"]])),...RELATED.map(b=>["related",b["場所"]])];
+function placeHtml(place){
+  const found=shownBlocks.find(([,shown])=>holds(rangeOf(shown),rangeOf(place)));
+  return found?`<button class="jump" data-jump="${found[0]}" data-to="${esc(found[1])}">${esc(place)} →</button>`:codeBlock(place);
+}
+const breakPage=()=>DATA["壊しやすいところ"].map(x=>`<div class="item"><p class="q text">${inline(x["すると"])}</p><p class="text">${inline(x["起きること"])}</p>${placeHtml(x["場所"])}</div>`).join("");
+const PAGES=[["task","タスク",taskPage],["qa","前提知識",qaPage,DATA["前提知識"]],["flow","既存の処理",flowPage,SCENES],["related","関連する処理",relatedPage,RELATED],["break","壊しやすいところ",breakPage,DATA["壊しやすいところ"]]].filter(([,,,content])=>!content||content.length);
+
+/* ---- 操作 ---- */
+function draw(){
+  const [id,,body]=PAGES.find(([key])=>key===location.hash.slice(1))||PAGES[0];
+  notes=[];
+  linked.clear();
+  const content=body(),footnotes=notes.map(([word,note],i)=>`<p>*${i+1} ${word}: ${note}</p>`).join("");
+  $("tabs").innerHTML=PAGES.map(([key,name])=>`<button data-tab="${key}" ${key===id?'aria-current="page"':""}>${name}</button>`).join("");
+  $("page").className=WIDE_TABS.includes(id)?"wide":"";
+  $("page").innerHTML=content+(footnotes&&`<div class="notes">${footnotes}</div>`);
+  document.querySelector("[aria-current]").scrollIntoView({block:"nearest",inline:"nearest"});
+  afterDraw();
+}
+function toggleTip(button){
+  const host=button.closest(".text"),open=host.querySelector(".tip"),word=button.dataset.term;
+  const same=open&&open.dataset.word===word;
+  if(open)open.remove();
+  if(!same)host.insertAdjacentHTML("beforeend",`<span class="tip" data-word="${esc(word)}">${esc(word)}: ${codeText(glossary.get(word))}</span>`);
+}
+document.addEventListener("click",event=>{
+  const tab=event.target.closest("[data-tab]"),term=event.target.closest("[data-term]");
+  if(tab)location.hash=tab.dataset.tab;
+  if(term){event.preventDefault();toggleTip(term);}
+});
+document.addEventListener("toggle",event=>{
+  const task=event.target.dataset.task;
+  if(task)opened[event.target.open?"add":"delete"](Number(task));
+},true);
+addEventListener("hashchange",()=>{draw();scrollTo(0,0);});
+
+/* 読んでいるコードに合う矢印を、図の中で光らせる */
+const NARROW=1000,GAP=16,TOLERANCE=40;
+// コードが見え始める高さ。狭い画面では、図の下から
+function readingTop(still){
+  const stuck=parseFloat(getComputedStyle(still).top);
+  return innerWidth>NARROW?stuck+GAP:stuck+still.offsetHeight+GAP;
+}
+function markStep(){
+  const still=document.querySelector(".still");
+  if(!still)return;
+  const line=readingTop(still)+TOLERANCE;
+  const passed=[...document.querySelectorAll(".block")].filter(b=>b.getBoundingClientRect().top<=line);
+  const step=(passed.pop()||document.querySelector(".block")).dataset.for,old=still.querySelector(".now");
+  if(old&&old.dataset.step===step)return;
+  if(old)old.classList.remove("now");
+  const now=step&&still.querySelector(`[data-step="${step}"]`);
+  if(!now)return;
+  now.classList.add("now");
+  const box=now.getBoundingClientRect(),frame=still.getBoundingClientRect();
+  if(box.top<frame.top||box.bottom>frame.bottom)still.scrollTop+=box.top-frame.top-frame.height/2;
+}
+function goToBlock(block){
+  const still=document.querySelector(".still"),tabsHeight=document.querySelector(".tabs").offsetHeight;
+  scrollBy(0,block.getBoundingClientRect().top-(still?readingTop(still):tabsHeight+GAP));
+}
+let waiting="";
+function openCode(tab,place){
+  const scene=SCENES.findIndex(s=>s["手順"].some(step=>step["場所"]===place&&step["まとまり"]));
+  if(tab==="flow")sceneIndex=scene;
+  waiting=place;
+  if(location.hash==="#"+tab){scrollTo(0,0);draw();}
+  else location.hash=tab;
+}
+function afterDraw(){
+  const block=waiting&&[...document.querySelectorAll(".block")].find(b=>b.dataset.place===waiting);
+  waiting="";
+  if(block)setTimeout(()=>goToBlock(block));
+  markStep();
+}
+addEventListener("scroll",markStep,{passive:true});
+document.addEventListener("click",event=>{
+    const jump=event.target.closest("[data-jump]"),scene=event.target.closest("[data-scene]"),step=event.target.closest(".still [data-step]"),why=event.target.closest(".why");
+    if(jump)openCode(jump.dataset.jump,jump.dataset.to);
+    if(scene){sceneIndex=Number(scene.dataset.scene);draw();scrollTo(0,0);}
+    if(step){const block=document.querySelector(`.block[data-for="${step.dataset.step}"]`);if(block)goToBlock(block);}
+    if(why){
+      const reason=why.closest(".unit").querySelector(".reason");
+      reason.hidden=!reason.hidden;
+      why.setAttribute("aria-expanded",String(!reason.hidden));
+    }
+  });
+draw();
+</script></body></html>

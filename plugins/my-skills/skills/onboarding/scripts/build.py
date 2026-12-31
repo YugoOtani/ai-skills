@@ -2,7 +2,7 @@
 """土台編のJSONをHTMLにする。
 エラー(HTMLを作らない): 決めた構造にない項目、実在しないパス、用語集にない語
 警告(HTMLは作る): 個数や長さが目安を超えている、図の配置が見づらい
-使い方: build.py base.json base.html [--repo リポジトリ]"""
+使い方: build.py onboarding.json onboarding.html [--repo リポジトリ]"""
 import argparse, html, json, re, sys
 from collections import Counter
 from pathlib import Path
