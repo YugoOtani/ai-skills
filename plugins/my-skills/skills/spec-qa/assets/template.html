@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{title}}</title>
+<style>
+:root{--bg:#fbfbf9;--fg:#20262d;--sub:#5f6973;--line:#c8cfd6;--band:#eef1f1;--on:#0f6b62;--onbg:#dff0ed}
+@media(prefers-color-scheme:dark){:root{--bg:#15191c;--fg:#e5e9ec;--sub:#a2adb6;--line:#4a555e;--band:#1e2529;--on:#74cfc2;--onbg:#17393a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.75 "Hiragino Sans","Noto Sans JP","Yu Gothic UI",sans-serif}
+button,summary{font:inherit;color:inherit;cursor:pointer}button:focus-visible,summary:focus-visible{outline:3px solid var(--on);outline-offset:2px}
+code{font-family:ui-monospace,Consolas,monospace;font-size:.93em;overflow-wrap:anywhere}
+.tabs{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line)}
+.tabs div{max-width:900px;margin:auto;padding:8px 22px 0;display:flex;gap:4px 24px;overflow-x:auto}
+.tabs button{flex:none;background:none;border:0;border-bottom:3px solid transparent;padding:6px 0 8px;font-size:15px;color:var(--sub)}
+.tabs [aria-current]{border-color:var(--on);color:var(--fg);font-weight:700}
+main{max-width:900px;margin:auto;padding:28px 22px 60px}
+h2{font-size:16px;margin:34px 0 6px;color:var(--on)}h2:first-child{margin-top:0}
+p{margin:0}
+table{width:100%;border-collapse:collapse}th{text-align:left;font-size:14px;font-weight:600;color:var(--sub);padding:0 14px 6px 0}
+td{border-top:1px solid var(--line);padding:9px 14px 9px 0;vertical-align:top;overflow-wrap:anywhere}
+.term{background:none;border:0;border-bottom:1.5px dotted var(--on);padding:0}.tip{display:block;background:var(--band);border-radius:5px;padding:6px 10px;margin:6px 0;font-size:14px;font-weight:400}
+.ask{border-top:1px solid var(--line);padding:14px 0;scroll-margin-top:60px;display:grid;grid-template-columns:40px minmax(0,1fr)}.ask:first-child{border:0;padding-top:0}
+.id{font:600 13px/28px ui-monospace,Consolas,monospace;color:var(--sub)}.q{font-weight:700}
+.reason ul{margin:0;padding-left:1.2em}.reason b{font-weight:600}
+.why{background:none;border:0;padding:0 6px;margin-left:6px;font-size:12px;color:var(--sub)}.why:hover,.why[aria-expanded=true]{color:var(--on)}
+fieldset{border:0;margin:4px 0 0;padding:0}.option{display:grid;grid-template-columns:18px minmax(0,1fr);gap:8px;padding:3px 0;cursor:pointer}.option input{margin:8px 0 0;accent-color:var(--on)}.option b{font-weight:600}.note{display:block;font-size:14px;color:var(--sub);line-height:1.5}
+.status{font-size:13px;color:var(--sub);min-height:1.7em}.chosen{font-weight:600}
+#done{margin-top:20px;border:0;border-radius:6px;padding:8px 20px;background:var(--on);color:var(--bg);font-weight:600}#done:disabled{opacity:.4;cursor:default}
+.reason{background:var(--band);border-radius:5px;padding:6px 12px;margin-top:6px;font-size:14px}
+.ref{background:var(--band);border:0;border-radius:4px;padding:0 6px;margin-right:4px;font:600 12.5px/1.7 ui-monospace,Consolas,monospace;color:var(--on)}
+.ask.now{background:var(--onbg)}
+.tests{margin:0;padding-left:1.9em}.tests li{border-top:1px solid var(--line);padding:9px 0 9px 6px}.tests li:first-child{border:0}.tests li::marker{font-size:14px;color:var(--sub)}.tests .ref{margin:0 0 0 6px}
+@media(max-width:640px){main{padding:18px 13px 40px}.tabs div{padding:6px 13px 0;gap:4px 18px}
+</style></head><body><nav class="tabs"><div id="tabs"></div></nav><main id="page"></main>
+<script>
+const DATA={{data}};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+const plain=s=>s.replace(/`/g,"");
+const glossary=new Map(DATA["用語"].map(([name,meaning])=>[plain(name),meaning]));
+
+/* ---- 文章。用語集の語は、書かれたままの形で見つけ、画面ごとに最初の1回だけリンクにする ---- */
+const linked=new Set();
+const codeText=source=>esc(source).replace(/`([^`]+)`/g,"<code>$1</code>");
+const byLength=[...glossary.keys()].sort((a,b)=>b.length-a.length).map(name=>name.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"));
+const TOKEN=new RegExp(["`[^`]+`",...byLength].join("|"),"g");
+function inline(source){
+  let html="",from=0;
+  for(const match of source.matchAll(TOKEN)){
+    const [word]=match,name=plain(word),label=word[0]==="`"?`<code>${esc(name)}</code>`:esc(name);
+    html+=esc(source.slice(from,match.index))+(glossary.has(name)&&!linked.has(name)?`<button class="term" data-term="${esc(name)}">${label}</button>`:label);
+    linked.add(name);
+    from=match.index+word.length;
+  }
+  return html+esc(source.slice(from));
+}
+
+/* ---- 画面。種類と順番は、ここにあるものだけ ---- */
+const QUESTIONS=DATA["仕様"],TESTS=DATA["テスト観点"];
+const refs=names=>names.map(name=>`<button class="ref" data-ref="${esc(name)}">${esc(name)}</button>`).join("");
+
+const pairs=list=>`<ul>${list.map(([name,note])=>`<li class="text"><b>${inline(name)}</b>: ${inline(note)}</li>`).join("")}</ul>`;
+const whyButton='<button class="why" aria-expanded="false">理由</button>';
+function reasonHtml(q){
+  const rejected=q["捨てた案"]||[];
+  if(!q["理由"]&&!rejected.length)return "";
+  return `<div class="reason" hidden>${q["理由"]?`<div class="text">${inline(q["理由"])}</div>`:""}${rejected.length?`<div>捨てた案</div>${pairs(rejected)}`:""}</div>`;
+}
+function askHtml(q){
+  const reason=reasonHtml(q);
+  return `<div class="ask" id="${esc(q["番号"])}"><span class="id">${esc(q["番号"])}</span><div><div class="q text">${inline(q["問い"])}</div><div class="text">${inline(q["答え"])}${reason&&whyButton}</div>${reason}</div></div>`;
+}
+const askPage=()=>QUESTIONS.map(askHtml).join("");
+
+/* 仕様から決まらない観点。サーバーから開いたときだけ選べる */
+const TOKEN_KEY=DATA["保存"];
+const optionHtml=(x,n)=>([name,note])=>`<label class="option"><input type="radio" name="t${n}" value="${esc(name)}" ${x["選んだ案"]===name?"checked":""} ${TOKEN_KEY?"":"disabled"}><span><b>${codeText(name)}</b><span class="note">${codeText(note)}</span></span></label>`;
+function choiceHtml(x,n){
+  if(!x["選択肢"])return "";
+  if(!TOKEN_KEY&&x["選んだ案"])return `<div class="chosen">${codeText(x["選んだ案"])}</div>`;
+  return `<fieldset data-test="${n}">${x["選択肢"].map(optionHtml(x,n)).join("")}<div class="status" role="status"></div></fieldset>`;
+}
+const testHtml=(x,n)=>`<li><span class="text">${inline(x["観点"])}</span>${refs(x["もと"])}${choiceHtml(x,n)}</li>`;
+const allChosen=()=>TESTS.every(x=>!x["選択肢"]||x["選んだ案"]);
+const doneButton=()=>TOKEN_KEY?`<button id="done" ${allChosen()?"":"disabled"}>選び終えた</button>`:"";
+const testPage=()=>`<ol class="tests">${TESTS.map(testHtml).join("")}</ol>${doneButton()}`;
+const PAGES=[["ask","仕様",askPage],["test","テスト観点",testPage]];
+
+/* ---- 操作 ---- */
+let waiting="";
+function draw(){
+  const [id,,body]=PAGES.find(([key])=>key===location.hash.slice(1))||PAGES[0];
+  $("tabs").innerHTML=PAGES.map(([key,name])=>`<button data-tab="${key}" ${key===id?'aria-current="page"':""}>${name}</button>`).join("");
+  linked.clear();
+  $("page").innerHTML=body();
+  scrollTo(0,0);
+  if(waiting)showQuestion(waiting);
+  waiting="";
+}
+function showQuestion(name){
+  const target=$(name);
+  document.querySelectorAll(".ask.now").forEach(x=>x.classList.remove("now"));
+  target.classList.add("now");
+  target.scrollIntoView({block:"start"});
+}
+function goToQuestion(name){
+  waiting=name;
+  location.hash="ask";
+}
+/* 選んだ案は、押すたびに保存する。保存できなければ、選ぶ前に戻す */
+const send=(path,body)=>fetch(path,{method:"POST",headers:{"X-Token":TOKEN_KEY},body:JSON.stringify(body)}).then(r=>r.ok,()=>false);
+async function choose(input){
+  const set=input.closest("fieldset"),test=TESTS[set.dataset.test],status=set.querySelector(".status");
+  set.disabled=true;
+  const saved=await send("/choice",{"観点":test["観点"],"案":input.value});
+  set.disabled=false;
+  if(saved)test["選んだ案"]=input.value;
+  else set.querySelectorAll("input").forEach(x=>{x.checked=x.value===test["選んだ案"];});
+  status.textContent=saved?"保存しました":"保存できませんでした。画面を開き直してください";
+  $("done").disabled=!allChosen();
+}
+async function finish(){
+  const ended=await send("/done",{});
+  $("done").textContent=ended?"終わりました。この画面は閉じてください":"終えられませんでした";
+  if(ended)document.querySelectorAll("fieldset,#done").forEach(x=>{x.disabled=true;});
+}
+function toggleReason(button){
+  const reason=button.closest(".ask").querySelector(".reason");
+  reason.hidden=!reason.hidden;
+  button.setAttribute("aria-expanded",String(!reason.hidden));
+}
+function toggleTip(button){
+  const host=button.closest(".text"),open=host.querySelector(".tip"),word=button.dataset.term,same=open&&open.dataset.word===word;
+  if(open)open.remove();
+  if(!same)host.insertAdjacentHTML("beforeend",`<span class="tip" data-word="${esc(word)}">${esc(word)}: ${codeText(glossary.get(word))}</span>`);
+}
+document.addEventListener("click",event=>{
+  const tab=event.target.closest("[data-tab]"),term=event.target.closest("[data-term]"),ref=event.target.closest("[data-ref]"),why=event.target.closest(".why");
+  if(why)toggleReason(why);
+  if(event.target.id==="done")finish();
+  if(tab)location.hash=tab.dataset.tab;
+  if(term){event.preventDefault();toggleTip(term);}
+  if(ref)goToQuestion(ref.dataset.ref);
+});
+document.addEventListener("change",event=>{if(event.target.matches(".option input"))choose(event.target);});
+addEventListener("hashchange",draw);
+draw();
+</script></body></html>
