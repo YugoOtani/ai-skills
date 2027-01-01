@@ -324,7 +324,6 @@ def lint_block(block):
     starts = [unit[0] for unit in block["まとまり"]] + [end + 1]
     for unit, following in zip(block["まとまり"], starts[1:]):
         count(f"{where} {unit[0]}行目から", range(unit[0], following), "まとまりの行数")
-        length(where, unit[1], "what")
         length(where, unit[2] if len(unit) > 2 else "", "why")
 
 

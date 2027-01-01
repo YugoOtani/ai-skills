@@ -239,10 +239,32 @@ class ReviewPlan(InTemporaryFolder):
         self.assertIn("作業場所", self.refused("view"))
 
 
+# 同じ決まりを写しているファイル。参照先に置くと読み飛ばされるので、それぞれに書く
+WITH_WHAT = ["taskify/SKILL.md", "plan-impl/references/comments.md", "processing-summary-comments/SKILL.md"]
+WITH_RULES = [*WITH_WHAT, "plan-impl/SKILL.md", "plan-impl/references/scenes.md", *(f"{name}/SKILL.md" for name in ("onboarding", "spec-qa", "revise", "mini-suggest", "clear-html"))]
+
+
+def between(path, start, end):
+    """start から、end の手前まで"""
+    text = path.read_text(encoding="utf-8")
+    first = text.index(start)
+    return text[first:text.index(end, first)]
+
+
 class SharedFile(unittest.TestCase):
     def test_based_on_is_the_same_everywhere(self):
         copies = [(SKILLS / name / "scripts/based_on.py").read_bytes() for name in ("spec-qa", "taskify", "plan-impl")]
         self.assertEqual(len(set(copies)), 1)
+
+    def test_writing_rules_are_the_same_everywhere(self):
+        rules = between(SKILLS / "taskify/SKILL.md", "- どの文も、", "の例を見る。")
+        for name in WITH_RULES:
+            self.assertIn(rules, (SKILLS / name).read_text(encoding="utf-8"), name)
+
+    def test_what_is_defined_the_same_everywhere(self):
+        definition = between(SKILLS / "taskify/SKILL.md", "**その処理によって、", "\n\n## 書き方")
+        for name in WITH_WHAT:
+            self.assertIn(definition, (SKILLS / name).read_text(encoding="utf-8"), name)
 
 
 class Desk(InDocuments):

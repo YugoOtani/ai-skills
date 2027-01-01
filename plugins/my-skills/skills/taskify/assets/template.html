@@ -79,21 +79,32 @@ const PAD=22;
 const ARROW=`<defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0L10 5L0 10" fill="none" stroke="var(--sub)" stroke-width="1.6"/></marker></defs>`;
 const svg=(w,h,body)=>`<div class="fig"><svg viewBox="0 0 ${w} ${h}" style="--w:${w}px" role="img">${ARROW}${body}</svg></div>`;
 const centered=(x,y,text,cls="")=>`<text x="${x}" y="${y}" text-anchor="middle" class="${cls}">${esc(text)}</text>`;
+// 矢印の説明が幅に入らなければ、2行に分ける。なるべく助詞や読点のあとで切り、英数字の途中では切らない
+const LABEL_LINE=14,LABEL_END=/[をにはがでとの、]/;
+const textWidth=text=>[...text].reduce((sum,char)=>sum+(char.charCodeAt(0)>255?12.5:7),0);
+function labelLines(text,room){
+  if(textWidth(text)<=room)return [text];
+  const chars=[...text],cuts=chars.map((_,i)=>i).slice(1).filter(i=>!(/[\x21-\x7e]/.test(chars[i-1])&&/[\x20-\x7e]/.test(chars[i])));
+  const cost=i=>{const widest=Math.max(textWidth(chars.slice(0,i).join("")),textWidth(chars.slice(i).join("")));return Math.max(0,widest-room)*10+widest-(LABEL_END.test(chars[i-1])?30:0)};
+  const cut=cuts.reduce((best,i)=>cost(i)<cost(best)?i:best,cuts[0]);
+  return cut?[chars.slice(0,cut).join(""),chars.slice(cut).join("")]:[text];
+}
+const labelSvg=(x,bottom,lines,anchor)=>`<text class="label" text-anchor="${anchor}">${lines.map((line,i)=>`<tspan x="${x}" y="${bottom-(lines.length-1-i)*LABEL_LINE}">${esc(line)}</tspan>`).join("")}</text>`;
 function sequence(names,steps,{gap,boxWidth,rowHeight}){
   const x=id=>PAD+boxWidth/2+names.findIndex(n=>n.id===id)*gap,last=names[names.length-1].id,room=steps.some(([a,b])=>a===last&&b===last)?Math.max(0,165-boxWidth/2-PAD):0,width=PAD*2+boxWidth+(names.length-1)*gap+room,top=PAD+34,height=top+30+steps.length*rowHeight;
   const lives=names.map(n=>`<line class="life" x1="${x(n.id)}" x2="${x(n.id)}" y1="${top}" y2="${height-10}"/>`).join("");
   const heads=names.map(n=>`<rect class="shape" x="${x(n.id)-boxWidth/2}" y="${PAD}" width="${boxWidth}" height="34" rx="6"/>${centered(x(n.id),PAD+22,n.name,"bold")}`).join("");
   const arrows=steps.map(([a,b,label],i)=>{
-    const y=top+36+i*rowHeight,left=Math.min(x(a),x(b));
-    if(a===b)return `<g data-step="${i+1}"><rect class="hit" x="${left}" y="${y-22}" width="${gap*.9}" height="${rowHeight-6}"/><path class="edge" marker-end="url(#tip)" d="M${left} ${y-12}h22v14h-20"/><text class="label" x="${left+30}" y="${y-1}">${i+1}. ${esc(label)}</text></g>`;
-    return `<g data-step="${i+1}"><rect class="hit" x="${left}" y="${y-25}" width="${Math.abs(x(a)-x(b))}" height="${rowHeight-6}"/><line class="edge" marker-end="url(#tip)" x1="${x(a)}" x2="${x(b)}" y1="${y}" y2="${y}"/>${centered((x(a)+x(b))/2,y-7,`${i+1}. ${label}`,"label")}</g>`;
+    const y=top+36+i*rowHeight,left=Math.min(x(a),x(b)),lines=room=>labelLines(`${i+1}. ${label}`,room);
+    if(a===b)return `<g data-step="${i+1}"><rect class="hit" x="${left}" y="${y-rowHeight+13}" width="${gap*.9}" height="${rowHeight-6}"/><path class="edge" marker-end="url(#tip)" d="M${left} ${y-12}h22v14h-20"/>${labelSvg(left+30,y-1+(lines(gap-34).length-1)*LABEL_LINE/2,lines(gap-34),"start")}</g>`;
+    return `<g data-step="${i+1}"><rect class="hit" x="${left}" y="${y-rowHeight+13}" width="${Math.abs(x(a)-x(b))}" height="${rowHeight-6}"/><line class="edge" marker-end="url(#tip)" x1="${x(a)}" x2="${x(b)}" y1="${y}" y2="${y}"/>${labelSvg((x(a)+x(b))/2,y-7,lines(Math.abs(x(a)-x(b))-6),"middle")}</g>`;
   }).join("");
   return svg(width,height,lives+heads+arrows);
 }
 
 /* ---- 画面。種類と順番は、ここにあるものだけ。中身が空の画面は出ない ---- */
 const TASKS=DATA["タスク"],SPEC=DATA["仕様"],SCENES=DATA["既存の処理"],RELATED=DATA["関連する処理"],WIDE_TABS=["flow"];
-const ROOMY={gap:150,boxWidth:132,rowHeight:38},TIGHT={gap:122,boxWidth:110,rowHeight:36},ROOMY_MAX=4;
+const ROOMY={gap:150,boxWidth:132,rowHeight:48},TIGHT={gap:122,boxWidth:110,rowHeight:48},ROOMY_MAX=4;
 let sceneIndex=0;
 
 /* タスク: 仕様とテスト観点は、仕様のJSONの文をそのまま出す。用語集の語は、画面ごとに最初の1回だけリンクにする */
