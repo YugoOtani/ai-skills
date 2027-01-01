@@ -276,7 +276,7 @@ class SharedFile(unittest.TestCase):
         self.assertEqual(len(set(copies)), 1)
 
     def test_writing_rules_are_the_same_everywhere(self):
-        rules = between(SKILLS / "taskify/SKILL.md", "- どの文も、", "の例を見る。")
+        rules = between(SKILLS / "taskify/SKILL.md", "- どの文も、", "文を書く前に")
         for name in WITH_RULES:
             self.assertIn(rules, (SKILLS / name).read_text(encoding="utf-8"), name)
 

@@ -1,4 +1,4 @@
-/** コードのそばの説明。whatと壊しやすいところは行の上、whyと残した質問は行の下の枠に出す */
+/** コードのそばの説明。whatと壊しやすいところは行の上、例とwhyと残した質問は行の下の枠に出す */
 import * as vscode from "vscode";
 import { Base } from "./baseText";
 import { CODE, Comment, CommentPlace, isReplied, isUnanswered, PLAN_CODE } from "./comments";
@@ -7,12 +7,14 @@ import { KeptNote, codePlaceOf } from "./keptNotes";
 import { findBlock } from "./lineMap";
 import { Lines } from "./lines";
 import { codePlace } from "./request";
-import { Remark, remarksOf, within } from "./remarks";
+import { Remark, RemarkKind, remarksOf, within } from "./remarks";
 import { Place } from "./screens";
 import { TextChange } from "./textPath";
 import { baseOf, fileOf, isBeforeSide, PLAN_SCHEME } from "./uris";
 
 export const CONTROLLER = "ai-desk";
+/** 長くなるので、行の上でなく枠に出す説明 */
+const IN_BOX: RemarkKind[] = ["例", "why"];
 const SHOWN = "aiDesk.notesShown";
 const EXPLAINED_FILES = "aiDesk.explainedFiles";
 const SETTLE_DELAY = 200;
@@ -45,10 +47,10 @@ export interface AdoptedWhy extends StepWhy {
 /** 書き換えるときの、元の文と場所 */
 type Origin = NonNullable<Remark["origin"]>;
 
-/** 枠の中の1つ分。contextValue が note ならごみ箱、why なら鉛筆が付く */
+/** 枠の中の1つ分。contextValue が note ならごみ箱、why なら鉛筆（例にも付ける）が付く */
 interface BoxComment extends vscode.Comment {
   note?: KeptNote;
-  /** whyの、書き換えるもと */
+  /** whyか例の、書き換えるもと */
   why?: { source: EditTarget["source"]; origin: Origin };
 }
 
@@ -149,7 +151,7 @@ export class CodeNotes implements vscode.Disposable, vscode.CodeLensProvider {
   async provideCodeLenses(document: vscode.TextDocument): Promise<vscode.CodeLens[]> {
     if (!this.isShown) return [];
     const located = await this.located(document);
-    return located.filter((remark) => remark.kind !== "why").map(lensOf);
+    return located.filter((remark) => !IN_BOX.includes(remark.kind)).map(lensOf);
   }
 
   private async toggle(isShown: boolean): Promise<void> {
@@ -210,10 +212,10 @@ export class CodeNotes implements vscode.Disposable, vscode.CodeLensProvider {
 
   private async entries(document: vscode.TextDocument): Promise<Entry[]> {
     const located = await this.located(document);
-    const whys = located.filter((remark) => remark.kind === "why").map(({ lineNow, text, origin }) => ({ start: lineNow, end: lineNow, comment: whyComment(new vscode.MarkdownString(text), { source: "タスク", origin: origin! }) }));
+    const explanations = located.filter((remark) => IN_BOX.includes(remark.kind)).map(({ kind, lineNow, text, origin }) => ({ start: lineNow, end: lineNow, comment: whyComment(new vscode.MarkdownString(text), { source: "タスク", origin: origin! }, kind) }));
     const isStep = this.step?.uri === document.uri.toString();
     const stepWhys = isStep ? this.step!.whys.map(({ start, end, body, origin }) => ({ start, end, comment: whyComment(body, { source: "計画", origin }) })) : [];
-    return [...whys, ...stepWhys, ...(await this.adoptedEntries(document)), ...this.noteEntries(document)];
+    return [...explanations, ...stepWhys, ...(await this.adoptedEntries(document)), ...this.noteEntries(document)];
   }
 
   /** 断片ごとに元のファイルが違う。Gitをたくさん同時に動かさないように、1つずつ突き合わせる */
@@ -412,7 +414,8 @@ function boxesOf(entries: Entry[]): Box[] {
 
 const textOf = (entries: Entry[]): string => JSON.stringify(entries.map(({ comment }) => [comment.author.name, (comment.body as vscode.MarkdownString).value]));
 
-const whyComment = (body: vscode.MarkdownString, why: BoxComment["why"]): BoxComment => ({ author: { name: "why" }, body, mode: vscode.CommentMode.Preview, contextValue: "why", why });
+/** 例も、whyと同じ鉛筆で書き換えられる */
+const whyComment = (body: vscode.MarkdownString, why: BoxComment["why"], name: RemarkKind = "why"): BoxComment => ({ author: { name }, body, mode: vscode.CommentMode.Preview, contextValue: "why", why });
 
 const noteComment = (note: KeptNote): BoxComment => ({ author: { name: note.問い }, body: new vscode.MarkdownString(note.答え), mode: vscode.CommentMode.Preview, contextValue: "note", note });
 

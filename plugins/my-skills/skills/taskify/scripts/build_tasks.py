@@ -26,6 +26,7 @@ TERM = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 INNER_NAME = re.compile(r"\b[a-z0-9]+_[a-z0-9_]+\b|\b[A-Z][a-z0-9]+[A-Z]\w*|\w+::\w+|\w+\(\)")
 TASKS, KNOWLEDGE, FLOW, RELATED, FRAGILE = "タスク", "前提知識", "既存の処理", "関連する処理", "壊しやすいところ"
 OPEN = "未決"
+UNIT_SIZES = (2, 3, 4)  # まとまりの要素の数。why と例は省ける
 
 errors, warnings = [], []
 
@@ -34,6 +35,10 @@ errors, warnings = [], []
 def text(value, where):
     if not isinstance(value, str) or not value.strip():
         errors.append(f"{where}: 空でない文字列にする")
+
+
+def anything(value, where):
+    """ほかで確かめてある値"""
 
 
 def number(value, where):
@@ -57,11 +62,12 @@ def many(item):
 
 
 def unit(value, where):
-    """[始まりの行, what, why]。why は省ける。終わりは次のまとまりの前まで"""
-    if not isinstance(value, list) or len(value) not in (2, 3):
-        errors.append(f"{where}: [始まりの行, what, why] の並びで書く")
+    """[始まりの行, what, why, 例]。why と例は省ける。例だけを書くなら、why を null にする。終わりは次のまとまりの前まで"""
+    if not isinstance(value, list) or len(value) not in UNIT_SIZES:
+        errors.append(f"{where}: [始まりの行, what, why, 例] の並びで書く")
         return
-    for check, child in zip((number, text, text), value):
+    has_only_example = len(value) == max(UNIT_SIZES) and value[2] is None
+    for check, child in zip((number, text, anything if has_only_example else text, text), value):
         check(child, where)
 
 
@@ -111,7 +117,13 @@ def line_range(value):
 
 
 def notes_of(blocks):
-    return [value for block in blocks for unit in block["まとまり"] for value in unit[1:]]
+    units = [unit for block in blocks for unit in block["まとまり"]]
+    return [value for unit in units for value in unit[1:3] if value] + [without_values(unit[3]) for unit in units if len(unit) > 3]
+
+
+def without_values(example):
+    """例の `…` は、入力や出力の実際の値。用語集の名前ではないので、照らし合わせない"""
+    return CODE.sub(" ", example)
 
 
 def page_texts(data):
@@ -330,7 +342,8 @@ def lint_block(block):
     starts = [unit[0] for unit in block["まとまり"]] + [end + 1]
     for unit, following in zip(block["まとまり"], starts[1:]):
         count(f"{where} {unit[0]}行目から", range(unit[0], following), "まとまりの行数")
-        length(where, unit[2] if len(unit) > 2 else "", "why")
+        length(where, (unit[2] if len(unit) > 2 else "") or "", "why")
+        length(where, unit[3] if len(unit) > 3 else "", "例")
 
 
 def lint(data):

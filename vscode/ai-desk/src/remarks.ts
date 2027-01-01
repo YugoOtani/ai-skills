@@ -3,7 +3,7 @@ import { itemAt, TextPath } from "./textPath";
 import { parsePlace, Place } from "./screens";
 
 /** kind の順に並べる */
-export type RemarkKind = "注意" | "what" | "why";
+export type RemarkKind = "注意" | "what" | "例" | "why";
 
 export interface Remark {
   kind: RemarkKind;
@@ -36,12 +36,13 @@ function warningOf(item: any): Remark[] {
 function blocksOf(code: any, path: TextPath): Remark[] {
   const place = parsePlace(code.場所);
   if (!place) return [];
-  return (code.まとまり ?? []).flatMap((unit: [string | number, string, string?], index: number) => {
-    const [line, what, why] = unit;
+  return (code.まとまり ?? []).flatMap((unit: [string | number, string, (string | null)?, string?], index: number) => {
+    const [line, what, why, example] = unit;
     const originOf = (field: number, raw: string) => ({ raw, paths: [[...path, "まとまり", itemAt(index, unit, 0), field]] });
     const at = { file: place.file, line: Number(line) };
+    const examples: Remark[] = example ? [{ ...at, kind: "例", text: withoutTerms(example), origin: originOf(3, example) }] : [];
     const whys: Remark[] = why ? [{ ...at, kind: "why", text: withoutTerms(why), origin: originOf(2, why) }] : [];
-    return [{ ...at, kind: "what" as const, text: withoutTerms(what), origin: originOf(1, what) }, ...whys];
+    return [{ ...at, kind: "what" as const, text: withoutTerms(what), origin: originOf(1, what) }, ...examples, ...whys];
   });
 }
 

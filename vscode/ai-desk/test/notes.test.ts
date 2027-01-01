@@ -78,6 +78,12 @@ test("読めないものは飛ばし、消すときは残す", (t) => {
   assert.deepEqual(readNotes(file), []);
 });
 
+test("例は、whatとwhyの間に出す。whyがなくても出す", () => {
+  const blocks = [[1, "残高を読む", "理由", "残高が `10` になる"], [3, "残高を減らす", null, "残高が `7` になる"]];
+  const tasks = { 既存の処理: [], 関連する処理: [{ 見出し: "残高", 場所: "a.py:1-9", まとまり: blocks }], 壊しやすいところ: [] };
+  assert.deepEqual(remarksOf(tasks).map(({ kind, line }) => `${kind}${line}`), ["what1", "例1", "why1", "what3", "例3"]);
+});
+
 test("同じ説明は1回だけ。違う説明は全部残す", () => {
   const arrow = (...blocks: unknown[]) => ({ 場所: "a.py:1-9", まとまり: blocks });
   const tasks = {
