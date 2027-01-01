@@ -29,6 +29,9 @@ export function remakeText(prefix: string, skill: Skill, feature: string, screen
   return oneLine(`${prefix}${skill} ${target}を今の仕様に合わせて作り直して`);
 }
 
+/** コメントは件数にかかわらず、1つの文でまとめて頼む */
+export const commentText = (prefix: string, name: string): string => oneLine(`${prefix}revise ${name} のコメントに対応して`);
+
 export const fixText = (prefix: string, target: string): string => oneLine(`${prefix}revise ${target}の検査エラーを直して`);
 
 export function askText(place: string, question: string): string {

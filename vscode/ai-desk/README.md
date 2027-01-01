@@ -1,6 +1,6 @@
 # ai-desk
 
-`onboarding`、`spec-qa`、`taskify`、`plan-impl` が `.ai/` に作るデータを、VS Codeの中で読む拡張。作りかけで、今できるのは、読むこと、テスト観点の案を選ぶこと、AIに頼む文をターミナルに入れることまで。進み具合は `docs/progress.md`。
+`onboarding`、`spec-qa`、`taskify`、`plan-impl` が `.ai/` に作るデータを、VS Codeの中で読む拡張。作りかけで、今できるのは、読むこと、テスト観点の案を選ぶこと、コードのそばに説明を出すこと、AIに頼む文をターミナルに入れることまで。進み具合は `docs/progress.md`。
 
 ## 入れる
 
@@ -20,6 +20,8 @@ Node.js、`python3`、`git` が要る。
 4. 点線の付いた語にマウスを重ねると、意味が出る。左にオレンジの線がある文は、前に見たときから変わった文
 5. ＋、「作る」、`↻` の行の右のアイコン、⚠の1行を押すと、AIに頼む文が今のターミナルに入る。実行は自分でEnterを押す。AIは先に起動しておく
 6. 文、図の矢印、選んだコードを右クリックすると、質問をターミナルに入れられる。`Ctrl+Alt+Q` は「どういうこと？」
+7. コードを開くと、行の上にwhatと⚠（壊しやすいところ）が出る。左の吹き出しを押すと、whyと残した質問が開く。エディタ右上の目のアイコンで、全部を消したり出したりする
+8. 「既存の処理」の場面か「関連する処理」を開いている間は、その処理のwhatとwhyだけになる。コードでカーソルを動かすと、当たる矢印が緑になる
 
 スキルの名前の前に付ける `/` は、設定の `aiDesk.skillPrefix` で替える。
 
@@ -42,7 +44,11 @@ Node.js、`python3`、`git` が要る。
 - `src/display.ts`：今どの画面を出しているか。開いたことの記録と、変わった文の判定
 - `src/screens/`：画面ごとのHTMLの組み立て。`text.ts` は用語と変わった文の印、`sequence.ts` と `boxes.ts` は図
 - `src/panel.ts`、`media/`：画面を出す1枚のパネル
-- `src/code.ts`：右の列。今のコードか、断片の差分とwhy
+- `src/code.ts`：右の列。今のコードか、断片の差分を開く
+- `src/notes.ts`：コードのそばの説明の表示と切り替え。中身は `remarks.ts`（what、why、壊しやすいところ）と `keptNotes.ts`（残した質問）
+- `src/lineMap.ts`、`baseText.ts`、`lines.ts`：元のファイルと今のファイルの行の突き合わせ
+- `src/arrows.ts`：カーソルの位置に当たる矢印
+- `src/uris.ts`：エディタに開くファイルの場所
 - `src/request.ts`、`requestFile.ts`、`terminal.ts`：ターミナルに入れる文の組み立て、複数行の依頼文の保存、送信
 - `src/choices.ts`：テスト観点で選んだ案の保存
 - `src/plan.ts`、`src/reader.ts`：計画の形と、どの断片を読んでいるか

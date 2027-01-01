@@ -7,6 +7,7 @@ SKILLS = Path(__file__).resolve().parents[3] / "plugins/my-skills/skills"
 ONBOARDING, SPEC_QA = SKILLS / "onboarding/scripts/build.py", SKILLS / "spec-qa/scripts/build_spec.py"
 TASKIFY, PLAN = SKILLS / "taskify/scripts/build_tasks.py", SKILLS / "plan-impl/scripts/plan.py"
 REVIEW = SKILLS / "plan-impl/scripts/review.py"
+DESK = SKILLS / "revise/scripts/desk.py"
 FEATURE = "見本"
 
 
@@ -35,7 +36,7 @@ class InTemporaryFolder(unittest.TestCase):
         self.repo = self.folder / "repo"
 
 
-class CheckAndNotes(InTemporaryFolder):
+class InDocuments(InTemporaryFolder):
     """.ai/ の決まった置き場に、見本を並べる"""
 
     def setUp(self):
@@ -48,17 +49,19 @@ class CheckAndNotes(InTemporaryFolder):
         write(self.spec, read(SKILLS / "taskify/examples/spec.json"))
         write(self.tasks, read(SKILLS / "taskify/examples/tasks.json"))
 
+    def change(self, path, edit):
+        data = read(path)
+        edit(data)
+        write(path, data)
+
+
+class CheckAndNotes(InDocuments):
     def check(self, script, content):
         done = python(script, content, "--check", "--repo", self.repo)
         self.assertEqual(done.stderr, "")
         result = json.loads(done.stdout)
         self.assertEqual(done.returncode, 1 if result["エラー"] else 0)
         return result
-
-    def change(self, path, edit):
-        data = read(path)
-        edit(data)
-        write(path, data)
 
     def leave_open(self, data):
         question = data["仕様"][-1]
@@ -240,6 +243,78 @@ class SharedFile(unittest.TestCase):
     def test_based_on_is_the_same_everywhere(self):
         copies = [(SKILLS / name / "scripts/based_on.py").read_bytes() for name in ("spec-qa", "taskify", "plan-impl")]
         self.assertEqual(len(set(copies)), 1)
+
+
+class Desk(InDocuments):
+    """コメントへの返事と、残す質問"""
+
+    def setUp(self):
+        super().setUp()
+        self.comments, self.notes = (self.repo / f".ai/ui/{kind}/{FEATURE}.json" for kind in ("comments", "notes"))
+        self.question = read(self.spec)["仕様"][0]
+        self.code = next(path for path in sorted((self.repo / "src").rglob("*.py")) if path.read_text().strip())
+        self.line = self.code.read_text(encoding="utf-8").splitlines()[0]
+
+    def desk(self, *command, given=None):
+        text = None if given is None else json.dumps(given, ensure_ascii=False)
+        return subprocess.run([sys.executable, "-B", str(DESK), *command], input=text, capture_output=True, text=True, cwd=self.repo / "src")
+
+    def ask(self, place):
+        write(self.comments, [{"番号": 1, "場所": place, "やりとり": [{"だれ": "本人", "文": "直して"}], "状態": "未対応"}])
+
+    def refuse(self, done, reason):
+        self.assertEqual(done.returncode, 1)
+        self.assertIn(reason, done.stderr)
+
+    def test_reply_follows_the_changed_text(self):
+        self.change(self.spec, lambda data: data["仕様"][0].update({"答え": "前に決めた答え"}))
+        self.ask({"画面": "仕様", "キー": self.question["番号"], "文": "前に決めた答え"})
+        self.assertEqual(len(json.loads(self.desk("comments", FEATURE).stdout)), 1)
+        self.change(self.spec, lambda data: data["仕様"][0].update({"答え": "別の答えにした"}))
+        before = self.comments.read_text()
+        self.refuse(self.desk("reply", FEATURE, given=[{"番号": 1, "返事": "直した"}]), "見つからない")
+        self.assertEqual(self.comments.read_text(), before)
+        done = self.desk("reply", FEATURE, given=[{"番号": 1, "返事": "直した", "場所": {"文": "別の答えにした"}}])
+        self.assertEqual(done.returncode, 0, done.stderr)
+        comment = read(self.comments)[0]
+        self.assertEqual((comment["状態"], comment["場所"]["文"], comment["場所"]["キー"]), ("返事あり", "別の答えにした", self.question["番号"]))
+        self.assertEqual([one["だれ"] for one in comment["やりとり"]], ["本人", "AI"])
+        self.assertEqual(json.loads(self.desk("comments", FEATURE).stdout), [])
+        self.refuse(self.desk("reply", FEATURE, given=[{"番号": 1, "返事": "もう一度"}]), "返事あり")
+
+    def test_removed_text_keeps_the_old_place(self):
+        self.ask({"画面": "仕様", "キー": "Q1", "文": "もうない文"})
+        self.assertEqual(self.desk("reply", FEATURE, given=[{"番号": 1, "返事": "消した", "場所": None}]).returncode, 0)
+        self.assertEqual(read(self.comments)[0]["場所"]["文"], "もうない文")
+
+    def test_code_comment_needs_the_right_line(self):
+        self.ask({"画面": "コード", "ファイル": str(self.code.relative_to(self.repo)), "行": [1, 1], "文": self.line})
+        self.refuse(self.desk("reply", FEATURE, given=[{"番号": 1, "返事": "直した", "場所": {"行": [2, 2]}}]), "見つからない")
+        self.assertEqual(self.desk("reply", FEATURE, given=[{"番号": 1, "返事": "直した"}]).returncode, 0)
+
+    def test_keep_checks_every_note_before_writing(self):
+        good = {"場所": f"仕様 {self.question['番号']}", "文": self.question["答え"], "問い": "どういうこと？", "答え": "こういうこと"}
+        self.refuse(self.desk("keep", FEATURE, given=[good, {**good, "文": "どこにもない文"}]), "2件目")
+        self.refuse(self.desk("keep", FEATURE, given=[{**good, "日付": "今日"}]), "日付")
+        self.assertFalse(self.notes.exists())
+        code = {**good, "場所": f"{self.code.relative_to(self.repo)}:1", "文": self.line}
+        for note in (good, code):
+            self.assertEqual(self.desk("keep", FEATURE, given=[note]).returncode, 0)
+        self.assertEqual(read(self.notes), [good, code])
+        self.assertEqual(self.desk("check", FEATURE).returncode, 0)
+
+    def test_rebuilding_tasks_keeps_the_old_mark(self):
+        old = {"タスク": {"Q1": "前の答え"}}
+        write(self.note, old)
+        self.assertEqual(self.desk("build", FEATURE, "タスク").returncode, 0)
+        self.assertEqual(read(self.note), old)
+        self.assertTrue(self.tasks.with_suffix(".html").exists())
+
+    def test_unknown_feature_and_broken_file_are_refused(self):
+        self.refuse(self.desk("comments", "ない機能"), FEATURE)
+        self.comments.parent.mkdir(parents=True)
+        self.comments.write_text("[")
+        self.refuse(self.desk("check", FEATURE), "JSONとして読めない")
 
 
 if __name__ == "__main__":

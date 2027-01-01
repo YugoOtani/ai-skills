@@ -2,21 +2,32 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { CodePane, SCHEME } from "./code";
+import { CodePane } from "./code";
+import { addComment, appendComment, closeComment, Comment, dropComment, isNewReply, isOnCode, isOpen, PLAN_CODE } from "./comments";
 import { Display } from "./display";
 import { excludeAiFolder } from "./exclude";
+import { removeNote } from "./keptNotes";
+import { Lines } from "./lines";
+import { CodeNotes, lastLineOf } from "./notes";
 import { chooseFeature } from "./picker";
-import { askText, codePlace, createText, fixText, QUESTIONS, remakeText, SKILL_OF } from "./request";
+import { askText, codePlace, commentText, createText, fixText, QUESTIONS, remakeText, REPOSITORY, SKILL_OF } from "./request";
 import { requestTarget } from "./requestFile";
 import { hasUnread } from "./status";
 import { Change, Store } from "./store";
 import { typeInTerminal } from "./terminal";
+import { fileOf, PLAN_SCHEME } from "./uris";
 import { Node, RepositoryTree, ScreenTree, statusDecorations } from "./tree";
 
 const SELECTED_FEATURE = "selectedFeature";
 const OTHER_UNREAD = "aiDesk.otherUnread";
 const HAS_FEATURES = "aiDesk.hasFeatures";
 const ACTIVE = "aiDesk.active";
+const HAS_FEATURE = "aiDesk.hasSelectedFeature";
+const HAS_OPEN_COMMENTS = "aiDesk.hasOpenComments";
+const HAS_OPEN_PAGE_COMMENTS = "aiDesk.hasOpenPageComments";
+const HAS_CODE_REPLY = "aiDesk.hasCodeReply";
+/** 一覧の上のアイコンは、マウスを重ねるまで出ない。用があることは、名前の横の丸でいつも見せる */
+const DOT = "🟠";
 const RELOAD_DELAY = 300;
 const HOME = /^~(?=\/|$)/;
 
@@ -41,6 +52,8 @@ class Desk implements vscode.Disposable {
   private readonly screenView: vscode.TreeView<Node>;
   private readonly repositoryView: vscode.TreeView<string>;
   private readonly display: Display;
+  private readonly notes: CodeNotes;
+  private readonly code: CodePane;
   private readonly disposables: vscode.Disposable[];
   private pending: Change[] = [];
   private reloadTimer: NodeJS.Timeout | undefined;
@@ -54,21 +67,33 @@ class Desk implements vscode.Disposable {
     this.screens.feature = memory.get<string>(SELECTED_FEATURE);
     this.screenView = vscode.window.createTreeView("aiDesk.screens", { treeDataProvider: this.screens });
     this.repositoryView = vscode.window.createTreeView("aiDesk.repository", { treeDataProvider: this.repository });
-    const code = new CodePane(root);
-    this.display = new Display(this.store, code, vscode.Uri.joinPath(extension, "media"), {
+    const lines = new Lines();
+    this.notes = new CodeNotes(root, lines, memory, {
+      onRemoveNote: (note) => this.change(() => removeNote(this.store.notesFile(this.screens.feature!), note)),
+      onAdd: (place, body) => this.change((file) => addComment(file, place, body)),
+      onAppend: (number, body) => this.change((file) => appendComment(file, number, body)),
+      onClose: (number) => this.change((file) => closeComment(file, number)),
+      onDrop: (number) => this.change((file) => dropComment(file, number)),
+    });
+    this.code = new CodePane(root, this.notes);
+    this.display = new Display(this.store, this.code, lines, vscode.Uri.joinPath(extension, "media"), {
       onSeen: () => this.refreshLists(),
       onPage: (page) => void this.repositoryView.reveal(page, { select: true, focus: false }),
       run: (action) => void reportErrors(action),
       onCreate: (skill, name) => this.type(createText(this.prefix, skill, name)),
       onRequest: (request) => this.sendRequest(request),
       onFix: (target) => this.type(fixText(this.prefix, target)),
+      onNotesChanged: () => this.refreshRecords(),
+      onFocus: () => this.showNotes(),
     });
     const choose = () => reportErrors(async () => this.choose());
     this.disposables = [
       this.screenView,
       this.repositoryView,
       this.display,
-      code,
+      this.code,
+      this.notes,
+      vscode.window.onDidChangeTextEditorSelection((event) => this.followCursor(event.textEditor)),
       vscode.window.registerFileDecorationProvider(statusDecorations),
       vscode.commands.registerCommand("aiDesk.chooseFeature", choose),
       vscode.commands.registerCommand("aiDesk.chooseFeatureUnread", choose),
@@ -77,6 +102,10 @@ class Desk implements vscode.Disposable {
       vscode.commands.registerCommand("aiDesk.addFeature", () => reportErrors(() => this.display.open({ kind: "依頼" }))),
       vscode.commands.registerCommand("aiDesk.remake", (node: Node) => this.remake(node)),
       ...Object.entries(QUESTIONS).map(([name, question]) => vscode.commands.registerCommand(`aiDesk.ask.${name}`, () => this.ask(question))),
+      vscode.commands.registerCommand("aiDesk.comment", () => this.compose()),
+      vscode.commands.registerCommand("aiDesk.sendComments", () => this.type(commentText(this.prefix, this.screens.feature!))),
+      vscode.commands.registerCommand("aiDesk.sendPageComments", () => this.type(commentText(this.prefix, REPOSITORY))),
+      vscode.commands.registerCommand("aiDesk.openCodeReply", () => reportErrors(() => this.openCodeReply())),
       this.watch(),
     ];
   }
@@ -110,6 +139,47 @@ class Desk implements vscode.Disposable {
     await this.display.open({ kind: "成果物", feature: this.screens.feature!, screen: node.row.screen.name, child });
   }
 
+  // ---- コメントと残した質問 ----
+  /** コードに付けたものは、選んでいる機能のものになる */
+  private change(write: (file: string) => void): void {
+    void reportErrors(async () => {
+      write(this.store.commentsFile(this.screens.feature!));
+      this.refreshRecords();
+    });
+  }
+
+  private compose(): void {
+    const editor = vscode.window.activeTextEditor;
+    if (this.display.active) this.display.compose();
+    else if (editor && this.screens.feature !== undefined && fileOf(editor.document.uri, this.root) !== undefined) void reportErrors(() => this.notes.compose(editor));
+  }
+
+  private newCodeReplies(): Comment[] {
+    const { feature } = this.screens;
+    const seen = this.store.record.read().見た返事[feature ?? ""];
+    return feature === undefined ? [] : this.store.commentsOf(feature).filter((comment) => isOnCode(comment) && isNewReply(comment, seen));
+  }
+
+  /** まだ見ていない返事を、1つずつ開く */
+  private async openCodeReply(): Promise<void> {
+    const comment = this.newCodeReplies()[0];
+    const feature = this.screens.feature!;
+    if (!comment) return;
+    const { ファイル: file, 行: lines, キー: key } = comment.場所;
+    const plan = this.store.feature(feature)?.sources.計画.data;
+    const step = comment.場所.画面 === PLAN_CODE ? plan?.手順.find((candidate: any) => candidate.印 === key) : undefined;
+    if (step) await this.code.openStep(plan, step, file!);
+    else if (comment.場所.画面 !== PLAN_CODE) await this.code.openPlace({ file: file!, start: lines![0], end: lines![1] });
+    else void vscode.window.showWarningMessage(`ai-desk: コメントを付けた断片が、計画にありません。${comment.やりとり.at(-1)!.文}`);
+    this.store.record.markRepliesSeen(feature, [comment]);
+    this.refreshLists();
+  }
+
+  private followCursor({ document, selection }: vscode.TextEditor): void {
+    if (fileOf(document.uri, this.root) === undefined) return;
+    void reportErrors(() => this.display.follow({ document, line: selection.active.line + 1 }));
+  }
+
   // ---- ターミナル ----
   private get prefix(): string {
     return vscode.workspace.getConfiguration("aiDesk").get("skillPrefix", "/");
@@ -139,17 +209,27 @@ class Desk implements vscode.Disposable {
     const editor = vscode.window.activeTextEditor;
     if (!editor || editor.selection.isEmpty) return undefined;
     const { document, selection } = editor;
-    const isEndAtLineHead = selection.end.character === 0 && selection.end.line > selection.start.line;
-    const lastLine = selection.end.line + (isEndAtLineHead ? 0 : 1);
-    const isPlan = document.uri.scheme === SCHEME;
+    const isPlan = document.uri.scheme === PLAN_SCHEME;
     const file = isPlan ? document.uri.path.slice(1) : vscode.workspace.asRelativePath(document.uri, false);
-    return `${isPlan ? `${this.screens.feature} の計画の` : ""}${codePlace(file, selection.start.line + 1, lastLine)}`;
+    return `${isPlan ? `${this.screens.feature} の計画の` : ""}${codePlace(file, selection.start.line + 1, lastLineOf(selection) + 1)}`;
   }
 
   // ---- 表示 ----
   private refresh(): void {
     this.display.refresh();
+    this.showNotes();
     this.refreshLists();
+  }
+
+  private showNotes(): void {
+    const { feature } = this.screens;
+    const tasks = feature === undefined ? undefined : this.store.feature(feature)?.sources.タスク.data;
+    this.notes.show(feature === undefined ? undefined : { feature, tasks, notes: this.store.notesOf(feature), comments: this.store.commentsOf(feature), focus: this.display.focusIn(feature) });
+  }
+
+  private refreshRecords(): void {
+    this.store.refreshRecords();
+    this.refresh();
   }
 
   private refreshLists(): void {
@@ -157,7 +237,19 @@ class Desk implements vscode.Disposable {
     this.screens.refresh();
     this.repository.refresh();
     void vscode.commands.executeCommand("setContext", HAS_FEATURES, this.store.names.length > 0);
-    void vscode.commands.executeCommand("setContext", OTHER_UNREAD, this.hasOtherUnread());
+    void vscode.commands.executeCommand("setContext", HAS_FEATURE, this.screens.feature !== undefined);
+    this.showErrands();
+  }
+
+  /** 一覧の上のアイコンと丸 */
+  private showErrands(): void {
+    const { feature } = this.screens;
+    const hasOpen = (name: string) => this.store.commentsOf(name).some(isOpen);
+    const errands = { [OTHER_UNREAD]: this.hasOtherUnread(), [HAS_OPEN_COMMENTS]: feature !== undefined && hasOpen(feature), [HAS_CODE_REPLY]: this.newCodeReplies().length > 0 };
+    const hasPageComments = hasOpen(REPOSITORY);
+    Object.entries({ ...errands, [HAS_OPEN_PAGE_COMMENTS]: hasPageComments }).forEach(([name, isOn]) => void vscode.commands.executeCommand("setContext", name, isOn));
+    this.screenView.description = Object.values(errands).some(Boolean) ? DOT : undefined;
+    this.repositoryView.description = hasPageComments ? DOT : undefined;
   }
 
   private showTitle(): void {
@@ -203,7 +295,7 @@ class Desk implements vscode.Disposable {
     this.pending = [];
     if (changes.some((change) => change.kind === "全部")) await this.store.loadAll(this.screens.feature);
     else await Promise.all(changedFeatures(changes).map((name) => this.store.load(name, () => this.refresh())));
-    this.store.refreshBasedOn();
+    this.store.refreshRecords();
     this.forgetMissingFeature();
     this.refresh();
   }

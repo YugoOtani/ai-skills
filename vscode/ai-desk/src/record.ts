@@ -1,6 +1,7 @@
 /** 見た中身と片付けた機能の記録(.ai/ui/state.json)。VS Codeには触らない */
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { Comment, SeenReplies, seenOf } from "./comments";
 import { Children, Content } from "./screens";
 
 const INDENT = 1;
@@ -8,6 +9,7 @@ const INDENT = 1;
 export interface RecordData {
   見た中身: Record<string, Record<string, Content>>;
   見た解説: Children;
+  見た返事: Record<string, SeenReplies>;
   片付けた機能: string[];
 }
 
@@ -29,7 +31,7 @@ export class SeenRecord {
   /** ほかのウィンドウやAIも書くので、毎回読み直す */
   read(): RecordData {
     const saved = this.readSaved();
-    return { ...saved, 見た中身: saved?.見た中身 ?? {}, 見た解説: saved?.見た解説 ?? {}, 片付けた機能: saved?.片付けた機能 ?? [] };
+    return { ...saved, 見た中身: saved?.見た中身 ?? {}, 見た解説: saved?.見た解説 ?? {}, 見た返事: saved?.見た返事 ?? {}, 片付けた機能: saved?.片付けた機能 ?? [] };
   }
 
   markSeen(feature: string, screen: string, content: Content): void {
@@ -48,6 +50,11 @@ export class SeenRecord {
   markPageSeen(page: string, content: Content): void {
     const data = this.read();
     writeJson(this.file, { ...data, 見た解説: { ...data.見た解説, [page]: content } });
+  }
+
+  markRepliesSeen(name: string, comments: Comment[]): void {
+    const data = this.read();
+    writeJson(this.file, { ...data, 見た返事: { ...data.見た返事, [name]: { ...data.見た返事[name], ...seenOf(comments) } } });
   }
 
   setArchived(feature: string, archived: boolean): void {

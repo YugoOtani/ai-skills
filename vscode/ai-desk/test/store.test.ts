@@ -143,8 +143,8 @@ test("片付けと解説の記録は、ほかの記録を消さない", async (t
   store.record.setArchived("別", true);
   store.record.setArchived(FEATURE, false);
   store.record.markPageSeen("UML", { x: 1 });
-  assert.deepEqual(store.record.read(), { 見た中身: { [FEATURE]: { 仕様: [] } }, 片付けた機能: ["別"], 見た解説: { UML: { x: 1 } } });
-  assert.equal(pageRows(store.onboarding, store.record.read()).length, 6);
+  assert.deepEqual(store.record.read(), { 見た中身: { [FEATURE]: { 仕様: [] } }, 片付けた機能: ["別"], 見た解説: { UML: { x: 1 } }, 見た返事: {} });
+  assert.equal(pageRows(store.onboarding, store.record.read(), [], undefined).length, 6);
   assert.equal(hasUnread(store.feature(FEATURE)!, store.record.read()), true);
 });
 

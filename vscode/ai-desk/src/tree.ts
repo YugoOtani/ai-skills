@@ -1,6 +1,7 @@
 /** 左の一覧。行の作り方と、点や古い印の付け方 */
 import * as vscode from "vscode";
 import { ChildRow, pageRows, Row, rowsOf, Status } from "./status";
+import { REPOSITORY } from "./request";
 import { Store } from "./store";
 
 const STATUS_SCHEME = "ai-desk-status";
@@ -86,7 +87,8 @@ export class RepositoryTree implements vscode.TreeDataProvider<string> {
   }
 
   private rows(): ChildRow[] {
-    return pageRows(this.store.onboarding, this.store.record.read());
+    const record = this.store.record.read();
+    return pageRows(this.store.onboarding, record, this.store.commentsOf(REPOSITORY), record.見た返事[REPOSITORY]);
   }
 }
 

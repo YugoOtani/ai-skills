@@ -1,28 +1,24 @@
-import { execFile } from "node:child_process";
 import * as path from "node:path";
-import { promisify } from "node:util";
 import * as vscode from "vscode";
+import { readCommitted } from "./baseText";
+import { CodeNotes, StepWhy } from "./notes";
 import { ChangedFile, Place as PlanPlace, PlanView, Statement, Step } from "./plan";
 import { Place } from "./screens";
+import { baseOf, committedUri, PLAN_SCHEME } from "./uris";
 
-export const SCHEME = "ai-desk-plan";
 export const OPEN_SOURCE = "aiDesk.openSource";
 const BASE = "plan-base";
-const MAX_FILE_BYTES = 50 * 1024 * 1024;
 const SOURCE_PLACE = /^(.+?):(\d+)-(\d+)$/;
-const runFile = promisify(execFile);
 
 /** 右の列。今のコードか、断片の差分とwhyを開く */
 export class CodePane implements vscode.Disposable {
-  private readonly comments = vscode.comments.createCommentController(SCHEME, "ai-desk");
   private readonly highlight = vscode.window.createTextEditorDecorationType({ isWholeLine: true, backgroundColor: new vscode.ThemeColor("editor.rangeHighlightBackground") });
   private readonly registrations: vscode.Disposable[];
-  private threads: vscode.CommentThread[] = [];
 
-  constructor(private readonly root: string) {
-    const provider = { provideTextDocumentContent: (uri: vscode.Uri) => readCommitted(workOf(uri), uri) };
+  constructor(private readonly root: string, private readonly notes: CodeNotes) {
+    const provider = { provideTextDocumentContent: (uri: vscode.Uri) => readCommitted(baseOf(uri)) };
     this.registrations = [
-      vscode.workspace.registerTextDocumentContentProvider(SCHEME, provider),
+      vscode.workspace.registerTextDocumentContentProvider(PLAN_SCHEME, provider),
       vscode.commands.registerCommand(OPEN_SOURCE, (work: string, file: string, first: number, last: number) => this.openBase(work, file, first, last)),
     ];
   }
@@ -34,10 +30,10 @@ export class CodePane implements vscode.Disposable {
 
   async openStep(view: PlanView, step: Step, fileName: string): Promise<void> {
     const file = step.ファイル.find((changed) => changed.ファイル === fileName) ?? step.ファイル[0];
-    const before = committedUri(view.作業場所, `${step.コミット}^`, file.ファイル);
-    const after = committedUri(view.作業場所, step.コミット, file.ファイル);
+    const before = committedUri({ work: view.作業場所, revision: `${step.コミット}^`, file: file.ファイル });
+    const after = committedUri({ work: view.作業場所, revision: step.コミット, file: file.ファイル });
     const title = `${step.番号}. ${step.変更内容}`;
-    this.showWhys(view, step, file, after);
+    this.notes.showStep(after, step.印, whysOf(view, step, file));
     await vscode.commands.executeCommand("vscode.diff", before, after, title, openOptions(firstChange(file)));
   }
 
@@ -50,7 +46,6 @@ export class CodePane implements vscode.Disposable {
   }
 
   dispose(): void {
-    this.comments.dispose();
     this.highlight.dispose();
     this.registrations.forEach((registration) => registration.dispose());
   }
@@ -68,45 +63,12 @@ export class CodePane implements vscode.Disposable {
     editor.revealRange(range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
   }
 
-  private showWhys(view: PlanView, step: Step, file: ChangedFile, uri: vscode.Uri): void {
-    this.threads.forEach((thread) => thread.dispose());
-    this.threads = step.文.filter((statement) => statement.ファイル === file.ファイル).map((statement) => this.whyThread(view, statement, uri));
-  }
-
-  private whyThread(view: PlanView, statement: Statement, uri: vscode.Uri): vscode.CommentThread {
-    const [first, last] = statement.行;
-    const range = new vscode.Range(first - 1, 0, last - 1, 0);
-    const why = { author: { name: "why" }, body: whyText(statement, view), mode: vscode.CommentMode.Preview };
-    const thread = this.comments.createCommentThread(uri, range, [why]);
-    thread.collapsibleState = vscode.CommentThreadCollapsibleState.Collapsed;
-    thread.state = vscode.CommentThreadState.Resolved;
-    thread.canReply = false;
-    thread.label = " ";
-    return thread;
-  }
-
   /** whyの根拠は、計画を作り始めたときの行番号で書かれている */
   private async openBase(work: string, file: string, first: number, last: number): Promise<void> {
-    const document = await vscode.workspace.openTextDocument(committedUri(work, BASE, file));
+    const document = await vscode.workspace.openTextDocument(committedUri({ work, revision: BASE, file }));
     const selection = new vscode.Range(first - 1, 0, last - 1, Number.MAX_SAFE_INTEGER);
     await vscode.window.showTextDocument(document, { viewColumn: vscode.ViewColumn.Two, preview: true, selection });
   }
-}
-
-/** 作業場所は計画ごとに違うので、URIに入れておく */
-function committedUri(work: string, revision: string, file: string): vscode.Uri {
-  return vscode.Uri.from({ scheme: SCHEME, path: `/${file}`, query: revision, fragment: work });
-}
-
-const workOf = (uri: vscode.Uri): string => uri.fragment;
-
-/** 足したファイルの左側と、消したファイルの右側は、空にする */
-async function readCommitted(work: string, uri: vscode.Uri): Promise<string> {
-  const file = uri.path.slice(1);
-  const { stdout: listed } = await runFile("git", ["-C", work, "ls-tree", "--name-only", uri.query, "--", file]);
-  if (!listed.trim()) return "";
-  const { stdout } = await runFile("git", ["-C", work, "show", `${uri.query}:${file}`], { maxBuffer: MAX_FILE_BYTES });
-  return stdout;
 }
 
 function openOptions(line: number): vscode.TextDocumentShowOptions {
@@ -120,6 +82,9 @@ function firstChange(file: ChangedFile): number {
   const line = (added ?? context)?.[1] ?? 1;
   return line - 1;
 }
+
+const whysOf = (view: PlanView, step: Step, file: ChangedFile): StepWhy[] =>
+  step.文.filter((statement) => statement.ファイル === file.ファイル).map((statement) => ({ start: statement.行[0], end: statement.行[1], body: whyText(statement, view) }));
 
 function whyText(statement: Statement, view: PlanView): vscode.MarkdownString {
   const text = new vscode.MarkdownString(statement.なぜ);

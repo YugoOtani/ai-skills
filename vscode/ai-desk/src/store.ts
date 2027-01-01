@@ -2,6 +2,8 @@
 import { execFile } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { Comment, readComments } from "./comments";
+import { KeptNote, readNotes } from "./keptNotes";
 import { readJson, SeenRecord } from "./record";
 import { SourceName } from "./screens";
 
@@ -25,6 +27,7 @@ export interface Feature {
   name: string;
   sources: Record<SourceName, Source>;
   basedOn: Record<string, Answers>;
+  comments: Comment[];
 }
 
 export interface Tools {
@@ -86,12 +89,13 @@ export class Store {
   }
 
   private put(name: string, sources: Feature["sources"]): void {
-    if (this.names.includes(name)) this.features.set(name, { name, sources, basedOn: this.readBasedOn(name) });
+    if (this.names.includes(name)) this.features.set(name, { name, sources, basedOn: this.readBasedOn(name), comments: this.commentsOf(name) });
     else this.features.delete(name);
   }
 
-  refreshBasedOn(): void {
-    this.features.forEach((feature) => (feature.basedOn = this.readBasedOn(feature.name)));
+  /** 控えとコメントを読み直す */
+  refreshRecords(): void {
+    this.features.forEach((feature) => Object.assign(feature, { basedOn: this.readBasedOn(feature.name), comments: this.commentsOf(feature.name) }));
   }
 
   /** 変わったファイルから、読み直すものを決める。フォルダごと消えたときは、フォルダだけが届く */
@@ -113,6 +117,24 @@ export class Store {
 
   specFile(name: string): string {
     return this.inAi("docs", "specs", name + JSON_SUFFIX);
+  }
+
+  /** 「残して」と頼んだ質問。リポジトリの解説の分は、解説の名前で呼ぶ */
+  notesOf(name: string): KeptNote[] {
+    return readNotes(this.notesFile(name));
+  }
+
+  notesFile(name: string): string {
+    return this.inAi("ui", "notes", name + JSON_SUFFIX);
+  }
+
+  /** 閉じていないコメント。リポジトリの解説の分は、解説の名前で呼ぶ */
+  commentsOf(name: string): Comment[] {
+    return readComments(this.commentsFile(name));
+  }
+
+  commentsFile(name: string): string {
+    return this.inAi("ui", "comments", name + JSON_SUFFIX);
   }
 
   // ---- 名前 ----

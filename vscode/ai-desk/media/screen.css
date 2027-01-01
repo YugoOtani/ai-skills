@@ -1,4 +1,4 @@
-:root{--line:var(--vscode-panel-border,#8885);--sub:var(--vscode-descriptionForeground);--on:var(--vscode-textLink-foreground);--now:var(--vscode-list-inactiveSelectionBackground);--bg:var(--vscode-editor-background);--mark:var(--vscode-aiDesk-unread)}
+:root{--line:var(--vscode-panel-border,#8885);--sub:var(--vscode-descriptionForeground);--on:var(--vscode-textLink-foreground);--now:var(--vscode-list-inactiveSelectionBackground);--bg:var(--vscode-editor-background);--mark:var(--vscode-aiDesk-unread);--here:var(--vscode-charts-green)}
 *{box-sizing:border-box}
 body{margin:0;padding:0;color:var(--vscode-foreground);font:14px/1.7 var(--vscode-font-family)}
 #page{height:100vh;overflow:auto;padding:20px 28px 40px}
@@ -38,11 +38,24 @@ svg{display:block;width:100%;height:auto}svg text{font:13.5px var(--vscode-font-
 .call{cursor:pointer}.call .hit{fill:var(--vscode-foreground);fill-opacity:0}.call:hover .hit{fill-opacity:.06}
 .arrow{stroke:var(--sub);fill:none;stroke-width:1.2;opacity:.7}.call .label{fill:var(--vscode-foreground)}
 .call.now .arrow,.call.touched .arrow{stroke:var(--on);stroke-width:2;opacity:1}.call.touched .label,.call.now .label{font-weight:600}
+/* エディタのカーソルがある処理。選んだ矢印の青は変えない */
+.call.here:not(.now) .arrow{stroke:var(--here);stroke-width:2;opacity:1}.call.here:not(.now) .label{fill:var(--here)}
 .still{overflow-x:auto}.still .call{cursor:default}.still .call:hover .hit{fill-opacity:0}.still .actors{position:static}
 .boxes .shape{fill:var(--vscode-editorWidget-background,var(--bg));stroke:var(--line);stroke-width:1.3}.boxes .outside{stroke-dasharray:5 4}
 .boxes .edge{stroke:var(--sub);stroke-width:1.3;fill:none}.boxes .limit{fill:none;stroke:var(--on);opacity:.6}
 .boxes .edge-label{font-size:12.5px;fill:var(--sub);stroke:var(--bg);stroke-width:5px;paint-order:stroke;stroke-linejoin:round}.boxes .bold{font-weight:600}
 .linked{cursor:pointer}.linked:hover .shape{stroke:var(--on)}
+/* 残した質問とコメント。コメントは、未対応が青、返事ありがオレンジ */
+.note-mark{cursor:pointer;stroke:var(--sub);fill:none}span.note-mark{display:inline-block;width:15px;height:15px;margin-left:8px;vertical-align:-3px}
+.note-mark path,.corner path{fill:none;stroke-width:1.3;stroke-linejoin:round;stroke-linecap:round}.note-mark .hit{stroke:none;fill:var(--bg);fill-opacity:0}
+.note-mark:is(:hover,[aria-expanded=true]){stroke:var(--on)}.note-mark:focus-visible{outline:2px solid var(--vscode-focusBorder);outline-offset:1px}
+.note-mark.asked{stroke:var(--on)}.note-mark.asked path{fill:var(--on)}.note-mark.replied{stroke:var(--mark)}.note-mark.replied path{fill:var(--mark)}
+.note{position:relative;flex:none;max-width:860px;max-height:40vh;overflow:auto;margin:8px 0;padding:8px 40px 10px 14px;border:1px solid var(--on);border-radius:5px;background:var(--vscode-editorWidget-background,var(--bg));font-size:14px}
+.note[hidden]{display:none}.note .answer{white-space:pre-wrap;overflow-wrap:anywhere}
+.note .ai{margin:6px 0;padding-left:10px;border-left:2px solid var(--mark)}.lost{margin-bottom:6px;text-decoration:line-through}
+.note textarea{display:block;field-sizing:content;width:100%;min-height:32px;max-height:30vh;margin-top:6px;padding:4px 8px;resize:none;border:1px solid var(--vscode-input-border,var(--line));border-radius:4px;background:var(--vscode-input-background);color:var(--vscode-input-foreground);font:inherit}
+.note textarea:focus{outline:1px solid var(--vscode-focusBorder)}
+.corner{position:absolute;top:8px;right:10px;width:18px;height:18px;stroke:var(--sub)}.corner:hover{stroke:var(--vscode-foreground)}
 /* 計画 */
 .steps{flex:none;max-height:40vh;overflow:auto;border-top:1px solid var(--line);margin:0 -20px;padding:10px 20px 14px}
 .step{display:grid;grid-template-columns:36px minmax(0,1fr);width:100%;padding:3px 8px;border-radius:4px}

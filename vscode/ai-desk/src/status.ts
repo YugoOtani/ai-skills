@@ -1,5 +1,6 @@
 /** 未作成・未読・古い・問題ありの判定。VS Codeには触らない */
 import { isDeepStrictEqual } from "node:util";
+import { Comment, commentsOn, hasNewReply, SeenReplies } from "./comments";
 import { RecordData } from "./record";
 import { Children, Content, FLOW, isEmpty, ONBOARDING_PAGES, onboardingPages, PLAN, Screen, SCREENS, TESTS } from "./screens";
 import { Answers, Feature, Source } from "./store";
@@ -42,7 +43,9 @@ function rowOf(screen: Screen, feature: Feature, record: RecordData): Row | unde
   const seen = record.見た中身[feature.name]?.[screen.name];
   const changed = changedAnswers(screen, feature);
   const children = content && screen.hasChildren ? childRows(content as Children, (seen ?? {}) as Children) : [];
-  const unread = screen.hasChildren ? children.some((child) => child.status.unread) : isUnread(content, seen);
+  const replied = (child?: string) => hasNewReply(commentsOn(screen.name, child, children.map((row) => row.name), feature.comments), record.見た返事[feature.name]);
+  children.forEach((child) => (child.status.unread ||= replied(child.name)));
+  const unread = screen.hasChildren ? children.some((child) => child.status.unread) : isUnread(content, seen) || replied();
   return { screen, children, status: { missing: !source.exists, unread, old: changed.length > 0, problems: source.problems } };
 }
 
@@ -63,11 +66,11 @@ function changedAnswers(screen: Screen, feature: Feature): string[] {
 }
 
 export function hasUnread(feature: Feature, record: RecordData): boolean {
-  return rowsOf(feature, record).some((row) => row.status.unread);
+  return rowsOf(feature, record).some((row) => row.status.unread) || hasNewReply(feature.comments, record.見た返事[feature.name]);
 }
 
-export function pageRows(source: Source, record: RecordData): ChildRow[] {
+export function pageRows(source: Source, record: RecordData, comments: Comment[], seen: SeenReplies | undefined): ChildRow[] {
   const contents: Children = source.data ? onboardingPages(source.data) : {};
-  const statusOf = (page: string): Status => ({ missing: !source.exists, unread: isUnread(contents[page], record.見た解説[page]), old: false, problems: source.problems });
+  const statusOf = (page: string): Status => ({ missing: !source.exists, unread: isUnread(contents[page], record.見た解説[page]) || hasNewReply(commentsOn(page, undefined, [], comments), seen), old: false, problems: source.problems });
   return ONBOARDING_PAGES.map((name) => ({ name, status: statusOf(name) }));
 }

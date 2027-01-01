@@ -1,9 +1,11 @@
 /** 成果物の画面。いつも1枚で、中身だけを置き換える */
 import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
+import { Comment } from "./comments";
+import { KeptNote, PlacedNote } from "./keptNotes";
 
 /** 画面で押されたもの */
-export type Press = { place: number } | { step: string; file?: string } | { code: string } | { viewpoint: number; choice: string } | { module: string } | { create: true } | { request: string } | { fix: true } | { go: "解説" | "仕様" } | { target: Target | null };
+export type Press = { place: number } | { step: string; file?: string } | { code: string } | { viewpoint: number; choice: string } | { module: string } | { create: true } | { request: string } | { fix: true } | { go: "解説" | "仕様" } | { target: Target | null } | { remove: KeptNote } | { add: Target; body: string } | { append: number; body: string } | { close: number } | { drop: number };
 
 /** 選んでいる文と、その番号など */
 export interface Target {
@@ -16,6 +18,10 @@ export interface Page {
   key: string;
   title: string;
   html: string;
+  notes: PlacedNote[];
+  comments: Comment[];
+  /** エディタのカーソルがある処理の、矢印の番号 */
+  here: number[];
   /** 開いておくモジュール */
   node?: string;
 }
@@ -55,6 +61,18 @@ export class ScreenPanel implements vscode.Disposable {
     this.page = page;
     this.panel.title = page.title;
     void this.panel.webview.postMessage(page);
+  }
+
+  /** 矢印の色だけを変える */
+  mark(here: number[]): void {
+    if (!this.panel || !this.page) return;
+    this.page = { ...this.page, here };
+    void this.panel.webview.postMessage({ here });
+  }
+
+  /** 選んでいる文の下に、コメントの入力欄を開く */
+  compose(): void {
+    void this.panel?.webview.postMessage({ compose: true });
   }
 
   dispose(): void {

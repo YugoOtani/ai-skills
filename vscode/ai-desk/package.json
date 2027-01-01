@@ -101,6 +101,73 @@
         "command": "aiDesk.ask.free",
         "title": "自分で書いて聞く…",
         "category": "ai-desk"
+      },
+      {
+        "command": "aiDesk.hideNotes",
+        "title": "コードのそばの説明を隠す",
+        "category": "ai-desk",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "aiDesk.showNotes",
+        "title": "コードのそばの説明を出す",
+        "category": "ai-desk",
+        "icon": "$(eye-closed)"
+      },
+      {
+        "command": "aiDesk.removeNote",
+        "title": "この質問を消す",
+        "category": "ai-desk",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "aiDesk.comment",
+        "title": "直してほしい…",
+        "category": "ai-desk"
+      },
+      {
+        "command": "aiDesk.sendComments",
+        "title": "コメントをまとめて頼む",
+        "category": "ai-desk",
+        "icon": {
+          "light": "media/icons/send-comments-light.svg",
+          "dark": "media/icons/send-comments-dark.svg"
+        }
+      },
+      {
+        "command": "aiDesk.sendPageComments",
+        "title": "コメントをまとめて頼む",
+        "category": "ai-desk",
+        "icon": {
+          "light": "media/icons/send-comments-light.svg",
+          "dark": "media/icons/send-comments-dark.svg"
+        }
+      },
+      {
+        "command": "aiDesk.openCodeReply",
+        "title": "コードに付いた返事を開く",
+        "category": "ai-desk",
+        "icon": {
+          "light": "media/icons/code-reply-light.svg",
+          "dark": "media/icons/code-reply-dark.svg"
+        }
+      },
+      {
+        "command": "aiDesk.saveComment",
+        "title": "保存",
+        "category": "ai-desk"
+      },
+      {
+        "command": "aiDesk.closeComment",
+        "title": "閉じる",
+        "category": "ai-desk",
+        "icon": "$(check)"
+      },
+      {
+        "command": "aiDesk.dropComment",
+        "title": "このコメントを消す",
+        "category": "ai-desk",
+        "icon": "$(trash)"
       }
     ],
     "menus": {
@@ -128,6 +195,46 @@
         {
           "command": "aiDesk.ask.free",
           "when": "false"
+        },
+        {
+          "command": "aiDesk.removeNote",
+          "when": "false"
+        },
+        {
+          "command": "aiDesk.hideNotes",
+          "when": "aiDesk.active && aiDesk.notesShown"
+        },
+        {
+          "command": "aiDesk.showNotes",
+          "when": "aiDesk.active && !aiDesk.notesShown"
+        },
+        {
+          "command": "aiDesk.comment",
+          "when": "false"
+        },
+        {
+          "command": "aiDesk.sendComments",
+          "when": "false"
+        },
+        {
+          "command": "aiDesk.sendPageComments",
+          "when": "false"
+        },
+        {
+          "command": "aiDesk.openCodeReply",
+          "when": "false"
+        },
+        {
+          "command": "aiDesk.saveComment",
+          "when": "false"
+        },
+        {
+          "command": "aiDesk.closeComment",
+          "when": "false"
+        },
+        {
+          "command": "aiDesk.dropComment",
+          "when": "false"
         }
       ],
       "view/title": [
@@ -145,6 +252,21 @@
           "command": "aiDesk.addFeature",
           "group": "navigation@9",
           "when": "view == aiDesk.screens"
+        },
+        {
+          "command": "aiDesk.openCodeReply",
+          "group": "navigation@-2",
+          "when": "view == aiDesk.screens && aiDesk.hasCodeReply"
+        },
+        {
+          "command": "aiDesk.sendComments",
+          "group": "navigation@-1",
+          "when": "view == aiDesk.screens && aiDesk.hasOpenComments"
+        },
+        {
+          "command": "aiDesk.sendPageComments",
+          "group": "navigation",
+          "when": "view == aiDesk.repository && aiDesk.hasOpenPageComments"
         }
       ],
       "view/item/context": [
@@ -174,6 +296,11 @@
           "command": "aiDesk.ask.free",
           "group": "1_ask@4",
           "when": "webviewId == 'aiDesk.screen' && webviewSection == 'screen'"
+        },
+        {
+          "command": "aiDesk.comment",
+          "group": "2_comment",
+          "when": "webviewId == 'aiDesk.screen' && webviewSection == 'screen'"
         }
       ],
       "editor/context": [
@@ -196,6 +323,49 @@
           "command": "aiDesk.ask.free",
           "group": "1_aiDesk@4",
           "when": "aiDesk.active && editorHasSelection && resourceScheme =~ /^(file|ai-desk-plan)$/"
+        },
+        {
+          "command": "aiDesk.comment",
+          "group": "1_aiDesk_comment",
+          "when": "aiDesk.active && aiDesk.hasSelectedFeature && resourceScheme =~ /^(file|ai-desk-plan)$/"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "aiDesk.hideNotes",
+          "group": "navigation",
+          "when": "aiDesk.active && aiDesk.notesShown && (resourceScheme == ai-desk-plan || resourceScheme == file && resourcePath in aiDesk.explainedFiles)"
+        },
+        {
+          "command": "aiDesk.showNotes",
+          "group": "navigation",
+          "when": "aiDesk.active && !aiDesk.notesShown && (resourceScheme == ai-desk-plan || resourceScheme == file && resourcePath in aiDesk.explainedFiles)"
+        }
+      ],
+      "comments/comment/title": [
+        {
+          "command": "aiDesk.removeNote",
+          "group": "inline",
+          "when": "commentController == ai-desk && comment == note"
+        }
+      ],
+      "comments/commentThread/context": [
+        {
+          "command": "aiDesk.saveComment",
+          "group": "inline",
+          "when": "commentController == ai-desk"
+        }
+      ],
+      "comments/commentThread/title": [
+        {
+          "command": "aiDesk.closeComment",
+          "group": "navigation",
+          "when": "commentController == ai-desk && commentThread == answered"
+        },
+        {
+          "command": "aiDesk.dropComment",
+          "group": "navigation",
+          "when": "commentController == ai-desk && commentThread == asked"
         }
       ]
     },
@@ -239,6 +409,11 @@
         "command": "aiDesk.ask.what",
         "key": "ctrl+alt+q",
         "when": "aiDesk.active && (editorHasSelection || activeWebviewPanelId == 'aiDesk.screen')"
+      },
+      {
+        "command": "aiDesk.comment",
+        "key": "ctrl+alt+c",
+        "when": "aiDesk.active && (editorTextFocus && aiDesk.hasSelectedFeature || activeWebviewPanelId == 'aiDesk.screen')"
       }
     ]
   },
