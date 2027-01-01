@@ -123,7 +123,7 @@ export class Display implements vscode.Disposable {
     this.isLackShown = false;
     this.target = null;
     this.here = [];
-    this.panel.open({ ...this.page(shown), node });
+    await this.code.makeRoom(() => this.panel.open({ ...this.page(shown), node }));
     this.markSeen(shown);
     await this.openFirstCode(shown);
     await this.markHere();
@@ -165,6 +165,7 @@ export class Display implements vscode.Disposable {
 
   private setShown(shown: Shown | undefined): void {
     this.shown = shown;
+    this.code.hasScreen = shown !== undefined;
     const canMove = shown?.kind === "成果物" && (shown.screen === FLOW || shown.screen === PLAN);
     void vscode.commands.executeCommand("setContext", CAN_MOVE, canMove);
   }
@@ -390,11 +391,15 @@ export class Display implements vscode.Disposable {
     if (place) await this.code.openPlace(place);
   }
 
-  /** 関連する処理は、画面を作らずにコードを直接開く */
+  /** 関連する処理は、画面を閉じてコードだけを開く。前の画面が残ると、コードと食い違って見える */
   private async openRelated(shown: Shown & { kind: "成果物" }, name: string): Promise<void> {
     this.markSeen(shown);
     const item: any = this.content({ ...shown, child: name });
-    if (item) await this.openPlace(item.場所);
+    const place = item && parsePlace(item.場所);
+    if (!place) return;
+    this.setShown(undefined);
+    await this.panel.close();
+    await this.code.openAlone(place);
   }
 
   private async choose(shown: Shown, index: number, choice: string): Promise<void> {

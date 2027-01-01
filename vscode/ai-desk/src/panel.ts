@@ -28,6 +28,13 @@ export interface Page {
   node?: string;
 }
 
+const VIEW_TYPE = "aiDesk.screen";
+
+/** VS Codeは、タブの viewType の前に自分の印を付ける */
+const isScreenTab = ({ input }: vscode.Tab): boolean => input instanceof vscode.TabInputWebview && input.viewType.endsWith(VIEW_TYPE);
+
+const screenTab = (): vscode.Tab | undefined => vscode.window.tabGroups.all.flatMap((group) => group.tabs).find(isScreenTab);
+
 interface Handlers {
   onPress(press: Press): void;
   onVisible(): void;
@@ -65,6 +72,16 @@ export class ScreenPanel implements vscode.Disposable {
     void this.panel.webview.postMessage(page);
   }
 
+  /** コードだけを見せるために閉じる。本人が閉じたときと違い、onClose は呼ばない */
+  async close(): Promise<void> {
+    const { panel } = this;
+    if (!panel) return;
+    this.panel = undefined;
+    const tab = screenTab();
+    if (tab) await vscode.window.tabGroups.close(tab, true); // 列が消えるまで待つ。待たないと、消える列にコードが開く
+    else panel.dispose();
+  }
+
   /** 矢印の色だけを変える */
   mark(here: number[]): void {
     if (!this.panel || !this.page) return;
@@ -93,10 +110,10 @@ export class ScreenPanel implements vscode.Disposable {
 
   private create(): vscode.WebviewPanel {
     const options = { enableScripts: true, localResourceRoots: [this.media], retainContextWhenHidden: true };
-    const panel = vscode.window.createWebviewPanel("aiDesk.screen", "", { viewColumn: vscode.ViewColumn.One, preserveFocus: true }, options);
+    const panel = vscode.window.createWebviewPanel(VIEW_TYPE, "", { viewColumn: vscode.ViewColumn.One, preserveFocus: true }, options);
     panel.webview.onDidReceiveMessage((message: Press | "ready") => (message === "ready" ? void panel.webview.postMessage(this.page) : this.handlers.onPress(message)));
     panel.onDidChangeViewState(() => this.noticeVisible());
-    panel.onDidDispose(() => this.forget());
+    panel.onDidDispose(() => this.forget(panel));
     panel.webview.html = this.html(panel.webview);
     this.wasVisible = true;
     return panel;
@@ -108,7 +125,8 @@ export class ScreenPanel implements vscode.Disposable {
     if (isShown) this.handlers.onVisible();
   }
 
-  private forget(): void {
+  private forget(panel: vscode.WebviewPanel): void {
+    if (this.panel !== panel) return;
     this.panel = undefined;
     this.handlers.onClose();
   }
