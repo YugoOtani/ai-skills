@@ -84,7 +84,7 @@ STRUCTURE = fields({
     "コミット": text,
     TASKS: many(fields({"タスク": text, "仕様": many(text), "テスト観点": many(text), "読む": many(place)}, {"先に": many(text)})),
     KNOWLEDGE: many(fields({"問い": text, "答え": text})),
-    FLOW: many(fields({"場面": text, "登場": many(text), "手順": many(STEP)})),
+    FLOW: many(fields({"場面": text, "登場": many(text), "手順": many(STEP)}, {"短い名": text})),
     RELATED: many(fields({"見出し": text, "場所": place, "まとまり": many(unit)})),
     FRAGILE: many(fields({"すると": text, "起きること": text, "場所": place})),
 })
@@ -315,6 +315,12 @@ def lint_scene(scene):
             warnings.append(f"{where}: 「{name}」が箱からはみ出す(半角{limit}字まで)")
     for step in scene["手順"]:
         length(where, step["すること"], "矢印の説明")
+    length(where, scene.get("短い名", ""), "短い名")
+
+
+def lint_short_names(scenes):
+    names = Counter(scene["短い名"] for scene in scenes if "短い名" in scene)
+    warnings.extend(f"{FLOW}: 短い名「{name}」が{times}つの場面にある" for name, times in names.items() if times > 1)
 
 
 def lint_block(block):
@@ -330,6 +336,7 @@ def lint_block(block):
 def lint(data):
     count("タスク", data[TASKS], "タスク")
     count(FLOW, data[FLOW], "場面")
+    lint_short_names(data[FLOW])
     count(RELATED, data[RELATED], RELATED)
     count(FRAGILE, data[FRAGILE], FRAGILE)
     for task in data[TASKS]:

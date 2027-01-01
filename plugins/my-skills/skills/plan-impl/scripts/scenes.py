@@ -1,10 +1,12 @@
 """図のデータ(scenes.json)を、作業場所のコードと照らし合わせる"""
 import re, subprocess
+from collections import Counter
 from functools import cache
 
 SCENES = "scenes.json"
 STEPS = "plan-steps"
 LONG_LABEL = 18  # 図の矢印に収まる長さ
+LONG_NAME = 12  # 拡張の一覧の幅に収まる長さ
 MANY_ACTORS = 6
 STARTS_CLOSED, ENDS_OPEN = re.compile(r"^\s*[)\]}]"), re.compile(r"[{:(\[]\s*$")
 TEST_FILE = re.compile(r"(^|/)(tests?|spec|__tests__)/|[._-](test|spec)\.|(^|/)test_")
@@ -72,7 +74,7 @@ def steps_in(work, steps, place):
 PLACE = {"ファイル", "先頭"}
 SHAPES = {
     "型": ({"名前", "説明"} | PLACE, set()),
-    "場面": ({"場面", "登場", "手順"}, set()),
+    "場面": ({"場面", "登場", "手順"}, {"短い名"}),
     "呼び出し": ({"から", "へ", "すること"} | PLACE, {"型"}),
 }
 
@@ -107,8 +109,14 @@ def check_scenes(work, scenes, steps):
         if check_shape("場面", scene, "場面", problems):
             check_scene(work, scene, names, problems, warnings)
     if not problems:
+        warnings.extend(repeated_names(scenes["場面"]))
         warnings.extend(missing_steps(work, scenes, steps))
     return problems, warnings
+
+
+def repeated_names(scenes):
+    names = Counter(scene["短い名"] for scene in scenes if "短い名" in scene)
+    return [f"短い名「{name}」が{times}つの場面にある" for name, times in names.items() if times > 1]
 
 
 def missing_steps(work, scenes, steps):
@@ -120,7 +128,11 @@ def missing_steps(work, scenes, steps):
 
 
 def check_scene(work, scene, types, problems, warnings):
-    title = scene["場面"]
+    title, short = scene["場面"], scene.get("短い名")
+    if short is not None and (not isinstance(short, str) or not short.strip()):
+        problems.append(f"場面「{title}」: 短い名は、空でない文字列にする")
+    elif short and len(short) > LONG_NAME:
+        warnings.append(f"場面「{title}」: 短い名が{len(short)}字(目安{LONG_NAME}字まで)")
     if len(scene["登場"]) > MANY_ACTORS:
         warnings.append(f"場面「{title}」: 登場が{len(scene['登場'])}(目安{MANY_ACTORS}まで)")
     seen = {scene["登場"][0]} if scene["登場"] else set()
