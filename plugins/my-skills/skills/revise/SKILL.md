@@ -39,6 +39,8 @@ description: spec-qa・taskify・plan-impl・onboarding が作った成果物や
 
 文を書く前に `<このスキル>/../readable-ja/references/standalone.md` を読む。書いたあと、どの文もその決まりに合っているかを確かめ、合わない文を直す。
 
+ビルドや返事の前に、直した文、返事、残す答えを `<このスキル>/../readable-ja/references/reader-check.md` の手順で別の読み手に確かめる。
+
 ## つじつまを合わせる範囲
 
 | 変えたもの | 一緒に直す | 直さない |
