@@ -18,10 +18,9 @@ const OPEN_COMMENT = new vscode.ThemeIcon("comment", new vscode.ThemeColor("char
 const REPLIED_COMMENT = new vscode.ThemeIcon("comment", UNREAD_COLOR);
 const MAX_MARKS = 2; // FileDecoration の印は2字まで
 const LABELS: Record<string, string> = { 図にない変更: "そのほか" };
-const SCENE_ICON = "arrow-swap";
-const RELATED_ICON = "code";
-const SCREEN_ICONS: Record<string, string> = { [SPEC]: "book", [TESTS]: "beaker", [KNOWLEDGE]: "mortar-board", [FLOW]: SCENE_ICON, [RELATED]: RELATED_ICON, [FRAGILE]: "flame", [PLAN]: "checklist" };
-/** 場面でない項目。ほかは場面のアイコンにする */
+const CODE_ICON = "code";
+const SCREEN_ICONS: Record<string, string> = { [SPEC]: "book", [TESTS]: "beaker", [KNOWLEDGE]: "mortar-board", [FLOW]: CODE_ICON, [RELATED]: CODE_ICON, [FRAGILE]: "flame", [PLAN]: "checklist" };
+/** 計画の、場面でない項目。ほかの項目はコードのアイコンにする */
 const GROUP_ICONS: Record<string, string> = { 型: "symbol-structure", 図にない変更: "ellipsis" };
 const PAGE_ICONS: Record<string, string> = { 何をする道具か: "info", 前提知識: "mortar-board", 用語集: "whole-word", アプリ以外のファイル: "settings-gear", UML: "type-hierarchy", ソースファイル: "file-code" };
 
@@ -151,8 +150,7 @@ export class CommentTree implements vscode.TreeDataProvider<ListedComment> {
 function iconOf(node: Node): string {
   const screen = node.row.screen.name;
   if (node.kind === "画面") return SCREEN_ICONS[screen];
-  if (screen === RELATED) return RELATED_ICON;
-  return (screen === PLAN ? GROUP_ICONS[node.child.name] : undefined) ?? SCENE_ICON;
+  return (screen === PLAN ? GROUP_ICONS[node.child.name] : undefined) ?? CODE_ICON;
 }
 
 // ---- 点と印 ----
