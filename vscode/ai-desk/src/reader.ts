@@ -61,9 +61,16 @@ export class Reader {
     return this.openFirst(this.listed);
   }
 
-  /** 計画が新しくなったら、同じ変更内容の断片を探して続ける */
+  /** 計画が新しくなったら、同じ変更内容の断片を探して続ける。読んでいる所が変わっていなければ、何も動かさない */
   replaceView(view: PlanView): void {
-    const { 変更内容, 番号 } = this.step;
+    const { 印, 変更内容, 番号 } = this.step;
+    const before = this.place?.先頭;
+    const next = new Reader(view);
+    const isStill = next.tabs.includes(this.tab) && next.placesOf(this.tab)[this.placeIndex]?.先頭 === before && view.手順.some((step) => step.印 === 印);
+    if (isStill) {
+      this.view = view;
+      return;
+    }
     const lastStep = view.手順.length - 1;
     const same = view.手順.find((step) => step.変更内容 === 変更内容);
     this.view = view;

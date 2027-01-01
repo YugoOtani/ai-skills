@@ -1,7 +1,9 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { readCommitted } from "./baseText";
-import { CodeNotes, StepWhy } from "./notes";
+import { Comment } from "./comments";
+import { Decision, decisionOf } from "./decisions";
+import { AdoptedWhy, CodeNotes, StepWhy } from "./notes";
 import { ChangedFile, Place as PlanPlace, PlanView, Statement, Step } from "./plan";
 import { Place } from "./screens";
 import { itemAt } from "./textPath";
@@ -85,6 +87,21 @@ export class CodePane implements vscode.Disposable {
 }
 
 const afterUri = (view: PlanView, step: Step, file: ChangedFile): vscode.Uri => committedUri({ work: view.作業場所, revision: step.コミット, file: file.ファイル });
+
+/** 差分の右側を開いているURIから、断片を探す */
+export const stepAt = (view: PlanView, uri: vscode.Uri): Step | undefined => view.手順.find((step) => step.ファイル.some((file) => afterUri(view, step, file).toString() === uri.toString()));
+
+/** 採否ごとの、差分の右側のURI。エディタの右上に出すアイコンを決める */
+export function urisByDecision(view: PlanView | undefined, comments: Comment[]): Record<Decision, string[]> {
+  const urisOf = (wanted: Decision) => (view?.手順 ?? []).filter((step) => decisionOf(step, view!, comments) === wanted).flatMap((step) => step.ファイル.map((file) => afterUri(view!, step, file).toString()));
+  return { 未決: urisOf("未決"), 採用: urisOf("採用"), 不採用: urisOf("不採用") };
+}
+
+/** 採用した断片のwhy。行は、断片を当てた時点のもの */
+export function adoptedWhys(view: PlanView | undefined): AdoptedWhy[] {
+  const adopted = (view?.手順 ?? []).filter((step) => view!.採用.includes(step.印));
+  return adopted.flatMap((step) => step.ファイル.flatMap((file) => whysOf(view!, step, file).map((why) => ({ ...why, base: { work: view!.作業場所, revision: step.コミット, file: file.ファイル } }))));
+}
 
 function openOptions(line: number): vscode.TextDocumentShowOptions {
   return { viewColumn: vscode.ViewColumn.Two, preview: true, preserveFocus: true, selection: new vscode.Range(line, 0, line, 0) };

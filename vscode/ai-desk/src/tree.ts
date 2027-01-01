@@ -34,6 +34,16 @@ export class ScreenTree implements vscode.TreeDataProvider<Node> {
     return node.kind === "画面" ? node.row.children.map((child) => ({ kind: "項目", row: node.row, child })) : [];
   }
 
+  getParent(node: Node): Node | undefined {
+    return node.kind === "項目" ? { kind: "画面", row: node.row } : undefined;
+  }
+
+  nodeOf(screen: string, child: string): Node | undefined {
+    const row = this.rows().find((candidate) => candidate.screen.name === screen);
+    const found = row?.children.find((candidate) => candidate.name === child);
+    return row && found && { kind: "項目", row, child: found };
+  }
+
   getTreeItem(node: Node): vscode.TreeItem {
     const { name, status } = node.kind === "画面" ? { name: node.row.screen.name, status: node.row.status } : node.child;
     const hasChildren = this.getChildren(node).length > 0;

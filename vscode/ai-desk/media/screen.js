@@ -143,7 +143,7 @@ function textMark(block) {
   const mark = document.createElement("span");
   mark.innerHTML = `<svg viewBox="0 0 16 16"><path d="${BUBBLE}"/></svg>`;
   const last = block.lastElementChild;
-  (block.matches(".step") || (block.matches("td") && last?.matches("p,div")) ? last : block).append(mark);
+  (block.matches(".step") ? block.querySelector("span:not(.number)") : block.matches("td") && last?.matches("p,div") ? last : block).append(mark);
   return mark;
 }
 

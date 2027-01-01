@@ -189,6 +189,34 @@
         "command": "aiDesk.cancelWhy",
         "title": "やめる",
         "category": "ai-desk"
+      },
+      {
+        "command": "aiDesk.next",
+        "title": "次の断片か矢印",
+        "category": "ai-desk"
+      },
+      {
+        "command": "aiDesk.previous",
+        "title": "前の断片か矢印",
+        "category": "ai-desk"
+      },
+      {
+        "command": "aiDesk.adopt",
+        "title": "採用",
+        "category": "ai-desk",
+        "icon": "$(check)"
+      },
+      {
+        "command": "aiDesk.reject",
+        "title": "不採用",
+        "category": "ai-desk",
+        "icon": "$(close)"
+      },
+      {
+        "command": "aiDesk.undoDecision",
+        "title": "採否を取り消す",
+        "category": "ai-desk",
+        "icon": "$(discard)"
       }
     ],
     "menus": {
@@ -271,6 +299,26 @@
         },
         {
           "command": "aiDesk.cancelWhy",
+          "when": "false"
+        },
+        {
+          "command": "aiDesk.next",
+          "when": "aiDesk.canMove"
+        },
+        {
+          "command": "aiDesk.previous",
+          "when": "aiDesk.canMove"
+        },
+        {
+          "command": "aiDesk.adopt",
+          "when": "false"
+        },
+        {
+          "command": "aiDesk.reject",
+          "when": "false"
+        },
+        {
+          "command": "aiDesk.undoDecision",
           "when": "false"
         }
       ],
@@ -382,6 +430,21 @@
           "command": "aiDesk.showNotes",
           "group": "navigation",
           "when": "aiDesk.active && !aiDesk.notesShown && (resourceScheme == ai-desk-plan || resourceScheme == file && resourcePath in aiDesk.explainedFiles)"
+        },
+        {
+          "command": "aiDesk.adopt",
+          "group": "navigation@-3",
+          "when": "resource in aiDesk.undecidedSteps"
+        },
+        {
+          "command": "aiDesk.reject",
+          "group": "navigation@-2",
+          "when": "resource in aiDesk.undecidedSteps"
+        },
+        {
+          "command": "aiDesk.undoDecision",
+          "group": "navigation@-3",
+          "when": "resource in aiDesk.adoptedSteps || resource in aiDesk.rejectedSteps"
         }
       ],
       "comments/comment/title": [
@@ -473,6 +536,16 @@
         "command": "aiDesk.comment",
         "key": "ctrl+alt+c",
         "when": "aiDesk.active && (editorTextFocus && aiDesk.hasSelectedFeature || activeWebviewPanelId == 'aiDesk.screen')"
+      },
+      {
+        "command": "aiDesk.next",
+        "key": "alt+n",
+        "when": "aiDesk.canMove && !commentEditorFocused && !terminalFocus"
+      },
+      {
+        "command": "aiDesk.previous",
+        "key": "alt+p",
+        "when": "aiDesk.canMove && !commentEditorFocused && !terminalFocus"
       }
     ]
   },

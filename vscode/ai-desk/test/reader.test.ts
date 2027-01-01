@@ -47,3 +47,15 @@ test("図がなければ、断片を順に並べる", () => {
   assert.deepEqual(reader.tabs, [REST]);
   assert.equal(reader.listed.length, 2);
 });
+
+test("採用しただけなら、読んでいる場所とファイルは動かない", () => {
+  const both = { ...step(1, "正常"), ファイル: ["a.py", "b.py"].map((ファイル) => ({ ファイル, 行: [] })) };
+  const view = viewOf([both], [scene("正常", call(1), call())]);
+  const reader = new Reader(view);
+  reader.file = "b.py";
+  reader.replaceView({ ...structuredClone(view), 採用: ["k1"] });
+  assert.equal(reader.file, "b.py");
+  reader.selectPlace(1);
+  reader.replaceView(structuredClone(view));
+  assert.equal(reader.placeIndex, 1);
+});

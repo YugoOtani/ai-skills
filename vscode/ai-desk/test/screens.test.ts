@@ -69,10 +69,10 @@ test("計画の場面は、選んだ矢印に関わる断片だけを並べる",
   const view = { 機能: "", 作業場所: "", リポジトリ: "", 手順: [step(1), step(2)], 型: [], 場面: [{ 場面: "場面1", 登場: ["A", "B"], 手順: [call(1), call(2), call()] }], 仕様: {}, 図の問題: [], 採用: [] };
   const reader = new Reader(view);
   reader.selectPlace(1);
-  const html = planHtml(view, reader, writerOf());
+  const html = planHtml(view, reader, writerOf(), () => "未決");
   assert.ok(html.includes("変更2") && !html.includes("変更1"));
   reader.selectPlace(2);
-  assert.match(planHtml(view, reader, writerOf()), /計画では変わりません/);
+  assert.match(planHtml(view, reader, writerOf(), () => "未決"), /計画では変わりません/);
 });
 
 const ENTITIES: Record<string, string> = { "&quot;": '"', "&lt;": "<", "&gt;": ">", "&amp;": "&" };

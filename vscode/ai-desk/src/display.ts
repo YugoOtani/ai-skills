@@ -4,6 +4,7 @@ import { ArrowPlace, arrowsAt, Cursor } from "./arrows";
 import { saveChoice } from "./choices";
 import { addComment, appendComment, closeComment, Comment, CommentPlace, commentsOn, dropComment } from "./comments";
 import { CodePane } from "./code";
+import { commentsInPlan, decisionOf } from "./decisions";
 import { EditTarget, Outcome } from "./edit";
 import { KeptNote, notesOn, PlacedNote, removeNote } from "./keptNotes";
 import { Lines } from "./lines";
@@ -25,6 +26,8 @@ export type Shown = { kind: "成果物"; feature: string; screen: string; child?
 interface Handlers {
   onSeen(): void;
   onPage(page: string): void;
+  /** キーで、ほかの場面へ移った */
+  onScene(screen: string, child: string): void;
   run(action: () => Promise<void>): void;
   onCreate(skill: Skill, feature?: string): void;
   onRequest(request: string): Promise<void>;
@@ -37,6 +40,7 @@ interface Handlers {
 }
 
 const JOINT = " の";
+const CAN_MOVE = "aiDesk.canMove";
 const NOWHERE = { file: "", start: 0, end: 0 };
 const MISSING: Source = { exists: false, problems: [] };
 const FIRST_PAGE = Object.keys(PAGES)[0];
@@ -96,14 +100,26 @@ export class Display implements vscode.Disposable {
     this.panel.edit();
   }
 
+  /** 次か前の、断片か矢印へ移る */
+  async move(offset: number): Promise<void> {
+    const { shown } = this;
+    if (shown?.kind !== "成果物" || this.content(shown) === undefined) return;
+    if (shown.screen === FLOW) await this.moveArrow(shown, this.arrow + offset);
+    else if (shown.screen === PLAN) await this.moveStep(shown, offset);
+  }
+
   async open(shown: Shown, node?: string): Promise<void> {
+    this.plan = undefined;
+    await this.openScreen(shown, node);
+  }
+
+  private async openScreen(shown: Shown, node?: string): Promise<void> {
     this.focus(shown);
     if (shown.kind === "成果物" && shown.screen === RELATED && shown.child !== undefined) return this.openRelated(shown, shown.child);
-    this.shown = shown;
+    this.setShown(shown);
     this.before = this.seenContent(shown) ?? this.content(shown);
     this.ownTexts = [];
     this.arrow = 0;
-    this.plan = undefined;
     this.isLackShown = false;
     this.target = null;
     this.here = [];
@@ -143,8 +159,14 @@ export class Display implements vscode.Disposable {
   }
 
   private close(): void {
-    this.shown = undefined;
+    this.setShown(undefined);
     this.focus(undefined);
+  }
+
+  private setShown(shown: Shown | undefined): void {
+    this.shown = shown;
+    const canMove = shown?.kind === "成果物" && (shown.screen === FLOW || shown.screen === PLAN);
+    void vscode.commands.executeCommand("setContext", CAN_MOVE, canMove);
   }
 
   private showAgain(): void {
@@ -208,7 +230,7 @@ export class Display implements vscode.Disposable {
     const writer = new Writer(termsOf(this.store.onboarding.data), this.before, this.ownTexts);
     if (shown.kind === "解説") return PAGES[shown.page](data, writer);
     if (shown.screen === FLOW) return this.flow(shown, data, writer);
-    if (shown.screen === PLAN) return planHtml(data, this.readerOf(data, shown.child!), writer);
+    if (shown.screen === PLAN) return planHtml(data, this.readerOf(data, shown.child!), writer, (step) => decisionOf(step, data, this.store.commentsOf(shown.feature)));
     const renderers: Record<string, () => string> = {
       [SPEC]: () => specHtml(data, writer),
       [TESTS]: () => testsHtml(data, writer),
@@ -247,7 +269,10 @@ export class Display implements vscode.Disposable {
     if (name === undefined || shown.kind === "依頼") return [];
     if (shown.kind === "解説") return commentsOn(shown.page, undefined, [], this.store.commentsOf(name));
     const names = shown.child === undefined ? [] : Object.keys(this.content({ ...shown, child: undefined }) ?? {});
-    return commentsOn(shown.screen, shown.child, names, this.store.commentsOf(name));
+    const comments = this.store.commentsOf(name);
+    const plan = shown.screen === PLAN ? this.source(shown).data : undefined;
+    if (!plan || !names.includes(shown.child!)) return commentsOn(shown.screen, shown.child, names, comments);
+    return commentsInPlan(plan, this.readerOf(plan, shown.child!).listed, shown.child!, names, comments);
   }
 
   // ---- 図とエディタ ----
@@ -333,9 +358,26 @@ export class Display implements vscode.Disposable {
     if ("choice" in press) return this.choose(shown, press.viewpoint, press.choice);
     if ("step" in press) this.selectStep(press.step, press.file);
     else this.selectPlace(press.place);
+    await this.showSelected(shown, "step" in press);
+  }
+
+  private async showSelected(shown: Shown, isStepChosen: boolean): Promise<void> {
     this.focus(shown);
     this.panel.update(this.page(shown));
-    await this.openSelectedCode(shown, "step" in press);
+    await this.openSelectedCode(shown, isStepChosen);
+  }
+
+  private async moveArrow(shown: Shown & { kind: "成果物" }, arrow: number): Promise<void> {
+    const { length } = this.scene(shown, this.source(shown).data).手順;
+    if (arrow >= 0 && arrow < length) await this.pressContent(shown, { place: arrow });
+  }
+
+  private async moveStep(shown: Shown & { kind: "成果物" }, offset: number): Promise<void> {
+    const reader = this.plan?.reader;
+    if (!reader?.move(offset)) return;
+    if (reader.tab === shown.child) return this.showSelected(shown, true);
+    await this.openScreen({ ...shown, child: reader.tab });
+    this.handlers.onScene(shown.screen, reader.tab);
   }
 
   private async openModule(module: string): Promise<void> {

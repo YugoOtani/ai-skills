@@ -114,6 +114,11 @@ export class Store {
     if (last !== this.loading.get(name)) await this.settled(name);
   }
 
+  /** 断片をリポジトリに当てるか、外す。できなければ、理由を投げる */
+  async moveStep(operation: "adopt" | "withdraw", feature: string, key: string): Promise<void> {
+    await this.runSkill("plan-impl/scripts/review.py", [operation, this.newestPlan(feature)!, key]);
+  }
+
   /** 控えとコメントを読み直す */
   refreshRecords(): void {
     this.features.forEach((feature) => Object.assign(feature, { basedOn: this.readBasedOn(feature.name), comments: this.commentsOf(feature.name) }));

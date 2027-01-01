@@ -24,6 +24,7 @@ export interface Explained {
   tasks: any;
   notes: KeptNote[];
   comments: Comment[];
+  adopted: AdoptedWhy[];
   /** 開いている場面や処理が指すコード。絞らないなら undefined */
   focus: Place[] | undefined;
 }
@@ -34,6 +35,11 @@ export interface StepWhy {
   end: number;
   body: vscode.MarkdownString;
   origin: Origin;
+}
+
+/** 採用した断片のwhy。行は base の時点の番号 */
+export interface AdoptedWhy extends StepWhy {
+  base: Base;
 }
 
 /** 書き換えるときの、元の文と場所 */
@@ -165,7 +171,8 @@ export class CodeNotes implements vscode.Disposable, vscode.CodeLensProvider {
 
   private explainedFiles(): string[] {
     const noted = [...this.codeNotes(false).map(({ place }) => place.file), ...this.comments(CODE).map((comment) => comment.場所.ファイル!)];
-    const files = new Set([...this.remarks.map((remark) => remark.file), ...noted]);
+    const adopted = (this.explained?.adopted ?? []).map((why) => why.base.file);
+    const files = new Set([...this.remarks.map((remark) => remark.file), ...noted, ...adopted]);
     return [...files].map((file) => vscode.Uri.joinPath(vscode.Uri.file(this.root), file).fsPath);
   }
 
@@ -206,7 +213,19 @@ export class CodeNotes implements vscode.Disposable, vscode.CodeLensProvider {
     const whys = located.filter((remark) => remark.kind === "why").map(({ lineNow, text, origin }) => ({ start: lineNow, end: lineNow, comment: whyComment(new vscode.MarkdownString(text), { source: "タスク", origin: origin! }) }));
     const isStep = this.step?.uri === document.uri.toString();
     const stepWhys = isStep ? this.step!.whys.map(({ start, end, body, origin }) => ({ start, end, comment: whyComment(body, { source: "計画", origin }) })) : [];
-    return [...whys, ...stepWhys, ...this.noteEntries(document)];
+    return [...whys, ...stepWhys, ...(await this.adoptedEntries(document)), ...this.noteEntries(document)];
+  }
+
+  /** 断片ごとに元のファイルが違う。Gitをたくさん同時に動かさないように、1つずつ突き合わせる */
+  private async adoptedEntries(document: vscode.TextDocument): Promise<Entry[]> {
+    const file = document.uri.scheme === "file" ? fileOf(document.uri, this.root) : undefined;
+    const whys = (this.explained?.adopted ?? []).filter((why) => why.base.file === file);
+    const entries: Entry[] = [];
+    for (const { base, start, end, body, origin } of whys) {
+      const range = (await this.lines.map(document, base)).wholeNow(start, end);
+      if (range) entries.push({ start: range[0], end: range[1], comment: whyComment(body, { source: "計画", origin }) });
+    }
+    return entries;
   }
 
   // ---- コメント ----

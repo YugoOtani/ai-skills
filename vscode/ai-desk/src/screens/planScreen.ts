@@ -1,14 +1,18 @@
 /** 計画の画面。図か型を上に、選んだ場所に関わる断片を下に並べる */
+import { Decision, keyOnScreen } from "../decisions";
 import { PlanView, Step, TypePlace } from "../plan";
 import { Reader, TYPES } from "../reader";
 import { itemAt } from "../textPath";
 import { sequenceSvg } from "./sequence";
 import { editable, escape, Writer } from "./text";
 
+/** 決めていない断片には、何も付けない */
+const DECISION_MARKS: Record<Decision, string> = { 未決: "", 採用: "M3 8.5l3.5 3.5L13 4.5", 不採用: "M4 4l8 8M12 4l-8 8" };
+
 const currentIf = (condition: boolean): string => (condition ? 'aria-current="true"' : "");
 
-export function planHtml(view: PlanView, reader: Reader, writer: Writer): string {
-  const steps = reader.listed.map((step) => stepHtml(step, reader, writer)).join("") || '<p class="sub">計画では変わりません</p>';
+export function planHtml(view: PlanView, reader: Reader, writer: Writer, decide: (step: Step) => Decision): string {
+  const steps = reader.listed.map((step) => stepHtml(step, decide(step), reader, writer)).join("") || '<p class="sub">計画では変わりません</p>';
   const canvas = canvasHtml(view, reader, writer);
   return canvas ? `<div class="canvas">${canvas}</div><div class="steps">${steps}</div>` : steps;
 }
@@ -24,9 +28,14 @@ function typeHtml(item: TypePlace, index: number, reader: Reader, writer: Writer
   return `<div class="type" ${editable(["型", itemAt(index, item, "名前"), "説明"], item.説明)} data-place="${index}" tabindex="0" role="button" ${currentIf(index === reader.placeIndex)}><b class="mono">${escape(item.名前)}</b>${writer.block(item.説明)}<pre>${escape(item.コード.join("\n"))}</pre></div>`;
 }
 
-function stepHtml(step: Step, reader: Reader, writer: Writer): string {
+function stepHtml(step: Step, decision: Decision, reader: Reader, writer: Writer): string {
   const isNow = step.印 === reader.step.印;
   const fileHtml = ({ ファイル: file }: { ファイル: string }) => `<button class="file mono" data-step="${step.印}" data-file="${escape(file)}" ${currentIf(isNow && file === reader.file)}>${escape(file)}</button>`;
   const files = step.ファイル.length > 1 ? step.ファイル.map(fileHtml).join("") : "";
-  return `<button class="step" data-key="${step.番号}番の変更" data-step="${step.印}" ${currentIf(isNow)}><span class="number">${step.番号}</span><span class="${writer.changedClass(step.変更内容)}">${writer.inline(step.変更内容)}</span></button>${files}`;
+  return `<button class="step" data-key="${keyOnScreen(step)}" data-step="${step.印}" ${currentIf(isNow)}><span class="number">${step.番号}</span><span class="${writer.changedClass(step.変更内容)}">${writer.inline(step.変更内容)}</span>${decisionHtml(decision)}</button>${files}`;
+}
+
+function decisionHtml(decision: Decision): string {
+  const mark = DECISION_MARKS[decision];
+  return mark && `<svg class="decision ${decision}" viewBox="0 0 16 16" role="img" aria-label="${decision}"><path d="${mark}"/></svg>`;
 }

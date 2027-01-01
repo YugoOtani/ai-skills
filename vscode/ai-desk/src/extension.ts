@@ -2,12 +2,14 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { CodePane } from "./code";
+import { adoptedWhys, CodePane, stepAt, urisByDecision } from "./code";
 import { addComment, appendComment, closeComment, Comment, dropComment, isNewReply, isOnCode, isOpen, PLAN_CODE } from "./comments";
+import { cancelRejection, decisionOf, rejectStep } from "./decisions";
 import { Display } from "./display";
 import { EditTarget, Outcome, saveEdit } from "./edit";
 import { excludeAiFolder } from "./exclude";
 import { removeNote } from "./keptNotes";
+import { PlanView, Step } from "./plan";
 import { Lines } from "./lines";
 import { CodeNotes, lastLineOf } from "./notes";
 import { chooseFeature } from "./picker";
@@ -27,6 +29,9 @@ const ACTIVE = "aiDesk.active";
 const HAS_FEATURE = "aiDesk.hasSelectedFeature";
 const HAS_OPEN_COMMENTS = "aiDesk.hasOpenComments";
 const HAS_OPEN_PAGE_COMMENTS = "aiDesk.hasOpenPageComments";
+const UNDECIDED = "aiDesk.undecidedSteps";
+const ADOPTED = "aiDesk.adoptedSteps";
+const REJECTED = "aiDesk.rejectedSteps";
 const HAS_CODE_REPLY = "aiDesk.hasCodeReply";
 /** 一覧の上のアイコンは、マウスを重ねるまで出ない。用があることは、名前の横の丸でいつも見せる */
 const DOT = "🟠";
@@ -83,6 +88,10 @@ class Desk implements vscode.Disposable {
     this.display = new Display(this.store, this.code, lines, vscode.Uri.joinPath(extension, "media"), {
       onSeen: () => this.refreshLists(),
       onPage: (page) => void this.repositoryView.reveal(page, { select: true, focus: false }),
+      onScene: (screen, child) => {
+        const node = this.screens.nodeOf(screen, child);
+        if (node) void this.screenView.reveal(node, { select: true, focus: false });
+      },
       run: (action) => void reportErrors(action),
       onCreate: (skill, name) => this.type(createText(this.prefix, skill, name)),
       onRequest: (request) => this.sendRequest(request),
@@ -109,6 +118,11 @@ class Desk implements vscode.Disposable {
       ...Object.entries(QUESTIONS).map(([name, question]) => vscode.commands.registerCommand(`aiDesk.ask.${name}`, () => this.ask(question))),
       vscode.commands.registerCommand("aiDesk.comment", () => this.compose()),
       vscode.commands.registerCommand("aiDesk.edit", () => this.display.edit()),
+      vscode.commands.registerCommand("aiDesk.next", () => reportErrors(() => this.display.move(1))),
+      vscode.commands.registerCommand("aiDesk.previous", () => reportErrors(() => this.display.move(-1))),
+      vscode.commands.registerCommand("aiDesk.adopt", (uri: vscode.Uri) => this.decide(uri, (step) => this.moveStep("adopt", step))),
+      vscode.commands.registerCommand("aiDesk.reject", (uri: vscode.Uri) => this.decide(uri, (step) => this.reject(step))),
+      vscode.commands.registerCommand("aiDesk.undoDecision", (uri: vscode.Uri) => this.decide(uri, (step, view) => this.undo(step, view))),
       vscode.commands.registerCommand("aiDesk.sendComments", () => this.type(commentText(this.prefix, this.screens.feature!))),
       vscode.commands.registerCommand("aiDesk.sendPageComments", () => this.type(commentText(this.prefix, REPOSITORY))),
       vscode.commands.registerCommand("aiDesk.openCodeReply", () => reportErrors(() => this.openCodeReply())),
@@ -158,6 +172,56 @@ class Desk implements vscode.Disposable {
     await this.store.reload(target.feature);
     this.refreshRecords();
     return outcome;
+  }
+
+  // ---- 計画の採否 ----
+  private decide(uri: vscode.Uri, action: (step: Step, view: PlanView) => Promise<void>): void {
+    const view: PlanView | undefined = this.store.feature(this.screens.feature ?? "")?.sources.計画.data;
+    const step = view && stepAt(view, uri);
+    if (step) void reportErrors(() => action(step, view));
+  }
+
+  /** 書き換えの保存と同じ列に並べる。計画のファイルを同時に触らないように */
+  private moveStep(operation: "adopt" | "withdraw", step: Step): Promise<void> {
+    const feature = this.screens.feature!;
+    const moving = this.saving.then(async () => {
+      this.requireSaved(step);
+      await this.store.moveStep(operation, feature, step.印);
+      await this.store.reload(feature);
+      this.refreshRecords();
+    });
+    this.saving = moving.catch(() => undefined);
+    return moving;
+  }
+
+  /** 保存していない変更があるファイルを書き換えると、エディタの中身と食い違う */
+  private requireSaved(step: Step): void {
+    const files = step.ファイル.map((file) => file.ファイル);
+    const unsaved = vscode.workspace.textDocuments.find((document) => document.isDirty && document.uri.scheme === "file" && files.includes(fileOf(document.uri, this.root) ?? ""));
+    if (unsaved) throw new Error(`${fileOf(unsaved.uri, this.root)} に保存していない変更があります`);
+  }
+
+  private async reject(step: Step): Promise<void> {
+    const file = this.store.commentsFile(this.screens.feature!);
+    const reason = await vscode.window.showInputBox({ title: step.変更内容, placeHolder: "不採用にする理由", ignoreFocusOut: true });
+    if (reason === undefined) return;
+    rejectStep(file, step, reason);
+    this.refreshRecords();
+  }
+
+  private async undo(step: Step, view: PlanView): Promise<void> {
+    const feature = this.screens.feature!;
+    const comments = this.store.commentsOf(feature);
+    if (decisionOf(step, view, comments) === "採用") return this.moveStep("withdraw", step);
+    cancelRejection(this.store.commentsFile(feature), step, comments);
+    this.refreshRecords();
+  }
+
+  private showDecisions(): void {
+    const { feature } = this.screens;
+    const plan = feature === undefined ? undefined : this.store.feature(feature)?.sources.計画.data;
+    const uris = urisByDecision(plan, feature === undefined ? [] : this.store.commentsOf(feature));
+    Object.entries({ [UNDECIDED]: uris.未決, [ADOPTED]: uris.採用, [REJECTED]: uris.不採用 }).forEach(([name, list]) => void vscode.commands.executeCommand("setContext", name, list));
   }
 
   // ---- コメントと残した質問 ----
@@ -239,6 +303,7 @@ class Desk implements vscode.Disposable {
   private refresh(): void {
     this.display.refresh();
     this.showNotes();
+    this.showDecisions();
     this.refreshLists();
   }
 
@@ -247,7 +312,9 @@ class Desk implements vscode.Disposable {
     const sources = feature === undefined ? undefined : this.store.feature(feature)?.sources;
     const tasks = sources?.タスク.data;
     this.code.refreshWhys(sources?.計画.data);
-    this.notes.show(feature === undefined ? undefined : { feature, tasks, notes: this.store.notesOf(feature), comments: this.store.commentsOf(feature), focus: this.display.focusIn(feature) });
+    const focus = feature === undefined ? undefined : this.display.focusIn(feature);
+    const adopted = focus ? [] : adoptedWhys(sources?.計画.data);
+    this.notes.show(feature === undefined ? undefined : { feature, tasks, notes: this.store.notesOf(feature), comments: this.store.commentsOf(feature), adopted, focus });
   }
 
   private refreshRecords(): void {

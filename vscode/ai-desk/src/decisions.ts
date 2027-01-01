@@ -1,0 +1,48 @@
+/** 計画の断片の採否。採用は review.json、不採用はコメントに残る。VS Codeには触らない */
+import { addComment, closeComment, Comment, commentsOn, dropComment, isReplied, isUnanswered } from "./comments";
+import { PlanView, Step } from "./plan";
+import { PLAN } from "./screens";
+
+export type Decision = "未決" | "採用" | "不採用";
+
+const REJECTED: Decision = "不採用";
+/** 断片の行の番号と、断片の印 */
+const STEP_KEY = /^(?:\d+番の変更|[0-9a-f]{12})$/;
+
+export const keyOnScreen = (step: Step): string => `${step.番号}番の変更`;
+
+export function decisionOf(step: Step, view: PlanView, comments: Comment[]): Decision {
+  if (view.採用.includes(step.印)) return "採用";
+  return rejectionsOf(step, comments).length ? REJECTED : "未決";
+}
+
+/** 直した断片は印が変わるので、不採用ではなくなる */
+const rejectionsOf = (step: Step, comments: Comment[]): Comment[] => comments.filter(({ 場所 }) => 場所.画面 === PLAN && 場所.キー === step.印);
+
+export function rejectStep(file: string, step: Step, reason: string): void {
+  const text = reason.trim() ? `${REJECTED}: ${reason.trim()}` : REJECTED;
+  addComment(file, { 画面: PLAN, 項目: step.まとまり, キー: step.印, 文: step.変更内容 }, text);
+}
+
+/** AIの返事があれば跡を残して閉じ、なければ消す */
+export function cancelRejection(file: string, step: Step, comments: Comment[]): void {
+  rejectionsOf(step, comments).forEach((comment) => (isUnanswered(comment) ? dropComment : closeComment)(file, comment.番号));
+}
+
+// ---- 計画の画面に出すコメント ----
+/** 断片に付いたものは、その断片が並んでいるときに出す。返事だけは、並んでいなくても見失わないように残す */
+export function commentsInPlan(view: PlanView, listed: Step[], child: string, names: string[], comments: Comment[]): Comment[] {
+  const inChild = commentsOn(PLAN, child, names, comments);
+  return comments.filter((comment) => comment.場所.画面 === PLAN).flatMap((comment) => {
+    const step = stepOf(view, comment);
+    if (step && listed.includes(step)) return [{ ...comment, 場所: { ...comment.場所, キー: keyOnScreen(step) } }];
+    return inChild.includes(comment) && (!step || isReplied(comment)) ? [comment] : [];
+  });
+}
+
+/** 番号も印も作り直すと変わるので、なければ文で探す */
+function stepOf(view: PlanView, { 場所 }: Comment): Step | undefined {
+  if (!STEP_KEY.test(場所.キー ?? "")) return undefined;
+  const isPart = (step: Step) => keyOnScreen(step) === 場所.キー && step.変更内容.includes(場所.文);
+  return view.手順.find((step) => step.印 === 場所.キー || isPart(step)) ?? view.手順.find((step) => step.変更内容 === 場所.文);
+}

@@ -35,9 +35,7 @@
 パスはリポジトリの一番上から。
 
 - `plugins/my-skills/skills/`：スキル。`examples/` に付属の見本がある（`plan-impl` にはない）
-- `vscode/ai-desk/`：Plan Review拡張を移して、作り変えている途中。`src/` の役割は `README.md`
-  - `python/adopt.py`、`plan_data.py`、`session.py`：採用と差し替え。段階1で `plan-impl/scripts/` へ移した。元のほうは段階8まで写しとして残す
-  - `python/ai.py`、`remake.md`、`review.py` のサーバー：段階8で消す。`plan-impl/scripts/review.py` は同じ名前の別物
+- `vscode/ai-desk/`：拡張。`src/` の役割は `README.md`。採用と差し替えは `plan-impl/scripts/review.py` を呼ぶ
 
 ## 確かめ方
 
