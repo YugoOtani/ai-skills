@@ -1,7 +1,7 @@
 /** 未作成・未読・古い・問題ありの判定。VS Codeには触らない */
 import { isDeepStrictEqual } from "node:util";
 import { RecordData } from "./record";
-import { Children, Content, FLOW, isEmpty, onboardingContent, PLAN, Screen, SCREENS, TASKS, TESTS } from "./screens";
+import { Children, Content, FLOW, isEmpty, ONBOARDING_PAGES, onboardingPages, PLAN, Screen, SCREENS, TESTS } from "./screens";
 import { Answers, Feature, Source } from "./store";
 
 export interface Status {
@@ -22,8 +22,8 @@ export interface Row {
   children: ChildRow[];
 }
 
-/** 既存の処理は、タスクと同じときに同じ答えから作る */
-const NOTE_OF: Record<string, string> = { [TESTS]: TESTS, [TASKS]: TASKS, [FLOW]: TASKS, [PLAN]: PLAN };
+/** 画面と、控えの名前。既存の処理は、タスクと同じときに同じ答えから作る */
+const NOTE_OF: Record<string, string> = { [TESTS]: TESTS, [FLOW]: "タスク", [PLAN]: PLAN };
 
 export function rowsOf(feature: Feature, record: RecordData): Row[] {
   return SCREENS.map((screen) => rowOf(screen, feature, record)).filter((row) => row !== undefined);
@@ -41,17 +41,14 @@ function rowOf(screen: Screen, feature: Feature, record: RecordData): Row | unde
   if (content && isEmpty(content)) return undefined;
   const seen = record.見た中身[feature.name]?.[screen.name];
   const changed = changedAnswers(screen, feature);
-  const children = content && screen.hasChildren ? childRows(content as Children, (seen ?? {}) as Children, changed) : [];
+  const children = content && screen.hasChildren ? childRows(content as Children, (seen ?? {}) as Children) : [];
   const unread = screen.hasChildren ? children.some((child) => child.status.unread) : isUnread(content, seen);
   return { screen, children, status: { missing: !source.exists, unread, old: changed.length > 0, problems: source.problems } };
 }
 
-function childRows(contents: Children, seen: Children, changed: string[]): ChildRow[] {
-  return Object.entries(contents).map(([name, content]) => {
-    const used: string[] = (content as { 仕様?: string[] }).仕様 ?? [];
-    const old = used.some((question) => changed.includes(question));
-    return { name, status: { missing: false, unread: isUnread(content, seen[name]), old, problems: [] } };
-  });
+function childRows(contents: Children, seen: Children): ChildRow[] {
+  const statusOf = (name: string, content: Content): Status => ({ missing: false, unread: isUnread(content, seen[name]), old: false, problems: [] });
+  return Object.entries(contents).map(([name, content]) => ({ name, status: statusOf(name, content) }));
 }
 
 const isUnread = (content: Content | undefined, seen: Content | undefined): boolean => content !== undefined && !isDeepStrictEqual(content, seen);
@@ -69,7 +66,8 @@ export function hasUnread(feature: Feature, record: RecordData): boolean {
   return rowsOf(feature, record).some((row) => row.status.unread);
 }
 
-export function onboardingStatus(source: Source, record: RecordData): Status {
-  const content = source.data && onboardingContent(source.data);
-  return { missing: !source.exists, unread: isUnread(content, record.見た解説), old: false, problems: source.problems };
+export function pageRows(source: Source, record: RecordData): ChildRow[] {
+  const contents: Children = source.data ? onboardingPages(source.data) : {};
+  const statusOf = (page: string): Status => ({ missing: !source.exists, unread: isUnread(contents[page], record.見た解説[page]), old: false, problems: source.problems });
+  return ONBOARDING_PAGES.map((name) => ({ name, status: statusOf(name) }));
 }

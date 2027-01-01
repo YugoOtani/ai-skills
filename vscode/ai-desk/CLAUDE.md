@@ -17,6 +17,10 @@
 5. 今のJSONに項目を足さない。検査が知らない項目をエラーにする
 6. スキルは拡張なしでも今までどおり使えるようにする。HTMLも作り続ける
 7. commitとpushは、本人に頼まれたときだけ
+8. 実装を足すたびに、例も更新する。足した機能を例で見られるところまでを、その段階の終わりとする
+   - 実物の例：`~/work/ai-support/BugStalker/.ai/`。新しいファイルや項目が要る機能なら、その例を足す。本人が書いた文と、本人の記録（`ui/state.json`）は変えない
+   - 付属の見本：`plugins/my-skills/skills/*/examples/`。スキルが読み書きする形が変わったら直す
+   - 更新したら、「確かめ方」の検査を通し、例をVS Codeで開いて表示を確かめる
 
 ## コードの書き方
 
@@ -32,8 +36,7 @@
 
 - `plugins/my-skills/skills/`：スキル。`examples/` に付属の見本がある（`plan-impl` にはない）
 - `vscode/ai-desk/`：Plan Review拡張を移して、作り変えている途中。`src/` の役割は `README.md`
-  - `src/diff.ts`：whyを `CommentThread` で出す処理。段階5で使える
-  - `src/diagram.ts` と `media/`：シーケンス図。段階3で使える
+  - `src/code.ts`：whyを `CommentThread` で出す処理。段階5で使える
   - `python/adopt.py`、`plan_data.py`、`session.py`：採用と差し替え。段階1で `plan-impl/scripts/` へ移した。元のほうは段階8まで写しとして残す
   - `python/ai.py`、`remake.md`、`review.py` のサーバー：段階8で消す。`plan-impl/scripts/review.py` は同じ名前の別物
 
@@ -57,4 +60,4 @@ python3 taskify/scripts/build_tasks.py taskify/examples/tasks.json /tmp/t.html -
 2. エディタの行の間に、自作の画面を入れる安定したAPIはない。長い文は `CommentThread` で出す
 3. `TreeView` の点は `FileDecoration` で付ける。文字の色と短い印だけを変えられる
 4. `terminal.sendText` に改行を含めると、途中で実行される
-5. 右クリックメニュー（`webview/context` と `data-vscode-context`）は未確認。段階4で先に試す
+5. 右クリックメニュー（`webview/context` と `data-vscode-context`）に、選んでいる文は渡らない。画面から先に知らせておく

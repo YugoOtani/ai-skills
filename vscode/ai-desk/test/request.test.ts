@@ -1,0 +1,52 @@
+import * as assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { test } from "node:test";
+import { askText, codePlace, createText, fixText, lacksOf, quote, remakeText } from "../src/request";
+import { requestTarget } from "../src/requestFile";
+import { Source } from "../src/store";
+
+const ready = (data?: unknown): Source => ({ exists: true, data, problems: [] });
+const missing: Source = { exists: false, problems: [] };
+const decided = ready({ 仕様: [{ 番号: "Q1", 答え: "a" }] });
+
+test("入れる文は、いつも1行で、制御文字を含まない", () => {
+  assert.equal(createText("/", "taskify", "ポイントの\n取り消し"), "/taskify ポイントの 取り消し");
+  assert.equal(createText("$", "onboarding"), "$onboarding");
+  assert.equal(quote("a\r\nb\tc\u001b[A\u0003"), "「a b c [A」");
+  assert.equal(quote("あ".repeat(41)), `「${"あ".repeat(40)}…」`);
+  assert.equal(fixText("/", "x の仕様"), "/revise x の仕様の検査エラーを直して");
+});
+
+test("作り直す文は、テスト観点なら画面の名前も入れる", () => {
+  assert.equal(remakeText("/", "taskify", "x", "既存の処理"), "/taskify x を今の仕様に合わせて作り直して");
+  assert.equal(remakeText("/", "spec-qa", "x", "テスト観点"), "/spec-qa x のテスト観点を今の仕様に合わせて作り直して");
+});
+
+test("コードの場所は、1行なら行番号を1つにする。自分で書くときは、続けて書ける", () => {
+  assert.equal(askText(codePlace("src/a.py", 14, 16), "なぜそうする？"), "src/a.py:14-16 なぜそうする？");
+  assert.equal(askText("x の仕様 Q4「文」", "どういうこと？"), "x の仕様 Q4「文」どういうこと？");
+  assert.equal(askText(codePlace("src/a.py", 14, 14), ""), "src/a.py:14 ");
+});
+
+test("先に要るものは、スキルごとに違う", () => {
+  const labels = (...args: Parameters<typeof lacksOf>) => lacksOf(...args).map((lack) => lack.label);
+  assert.deepEqual(labels("onboarding", missing, missing), []);
+  assert.deepEqual(labels("plan-impl", missing, missing), []);
+  assert.deepEqual(labels("spec-qa", missing, missing), ["リポジトリの解説"]);
+  assert.deepEqual(labels("taskify", missing, missing), ["リポジトリの解説", "仕様"]);
+  assert.deepEqual(labels("taskify", ready(), decided), []);
+  assert.deepEqual(labels("taskify", ready(), ready({ 仕様: [{ 番号: "Q3" }] })), ["仕様の未決を決める: Q3"]);
+  assert.deepEqual(labels("taskify", ready(), { ...decided, problems: ["壊れた"] }), ["仕様の問題を直す"]);
+});
+
+test("依頼文は、複数行のときだけファイルに置く", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ai-desk-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const now = new Date(2027, 0, 2, 3, 4, 5);
+  assert.equal(requestTarget(root, " 1行の依頼\n", now), "1行の依頼");
+  assert.equal(fs.existsSync(path.join(root, ".ai")), false);
+  assert.equal(requestTarget(root, "1行目\n2行目", now), ".ai/ui/requests/20270102-030405.md の依頼");
+  assert.equal(fs.readFileSync(path.join(root, ".ai/ui/requests/20270102-030405.md"), "utf8"), "1行目\n2行目\n");
+});

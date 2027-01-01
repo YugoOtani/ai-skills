@@ -45,7 +45,13 @@
     "viewsWelcome": [
       {
         "view": "aiDesk.screens",
-        "contents": "[機能を選ぶ](command:aiDesk.chooseFeature)"
+        "contents": "[機能を選ぶ](command:aiDesk.chooseFeature)",
+        "when": "aiDesk.hasFeatures"
+      },
+      {
+        "view": "aiDesk.screens",
+        "contents": "[機能を足す](command:aiDesk.addFeature)",
+        "when": "!aiDesk.hasFeatures"
       }
     ],
     "commands": [
@@ -63,12 +69,64 @@
           "light": "media/icons/features-unread-light.svg",
           "dark": "media/icons/features-unread-dark.svg"
         }
+      },
+      {
+        "command": "aiDesk.addFeature",
+        "title": "機能を足す",
+        "category": "ai-desk",
+        "icon": "$(add)"
+      },
+      {
+        "command": "aiDesk.remake",
+        "title": "今の仕様に合わせて作り直す",
+        "category": "ai-desk",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "aiDesk.ask.what",
+        "title": "どういうこと？",
+        "category": "ai-desk"
+      },
+      {
+        "command": "aiDesk.ask.why",
+        "title": "なぜそうする？",
+        "category": "ai-desk"
+      },
+      {
+        "command": "aiDesk.ask.example",
+        "title": "具体例を出して",
+        "category": "ai-desk"
+      },
+      {
+        "command": "aiDesk.ask.free",
+        "title": "自分で書いて聞く…",
+        "category": "ai-desk"
       }
     ],
     "menus": {
       "commandPalette": [
         {
           "command": "aiDesk.chooseFeatureUnread",
+          "when": "false"
+        },
+        {
+          "command": "aiDesk.remake",
+          "when": "false"
+        },
+        {
+          "command": "aiDesk.ask.what",
+          "when": "false"
+        },
+        {
+          "command": "aiDesk.ask.why",
+          "when": "false"
+        },
+        {
+          "command": "aiDesk.ask.example",
+          "when": "false"
+        },
+        {
+          "command": "aiDesk.ask.free",
           "when": "false"
         }
       ],
@@ -82,6 +140,62 @@
           "command": "aiDesk.chooseFeatureUnread",
           "group": "navigation",
           "when": "view == aiDesk.screens && aiDesk.otherUnread"
+        },
+        {
+          "command": "aiDesk.addFeature",
+          "group": "navigation@9",
+          "when": "view == aiDesk.screens"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "aiDesk.remake",
+          "group": "inline",
+          "when": "view == aiDesk.screens && viewItem == old"
+        }
+      ],
+      "webview/context": [
+        {
+          "command": "aiDesk.ask.what",
+          "group": "1_ask@1",
+          "when": "webviewId == 'aiDesk.screen' && webviewSection == 'screen'"
+        },
+        {
+          "command": "aiDesk.ask.why",
+          "group": "1_ask@2",
+          "when": "webviewId == 'aiDesk.screen' && webviewSection == 'screen'"
+        },
+        {
+          "command": "aiDesk.ask.example",
+          "group": "1_ask@3",
+          "when": "webviewId == 'aiDesk.screen' && webviewSection == 'screen'"
+        },
+        {
+          "command": "aiDesk.ask.free",
+          "group": "1_ask@4",
+          "when": "webviewId == 'aiDesk.screen' && webviewSection == 'screen'"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "aiDesk.ask.what",
+          "group": "1_aiDesk@1",
+          "when": "aiDesk.active && editorHasSelection && resourceScheme =~ /^(file|ai-desk-plan)$/"
+        },
+        {
+          "command": "aiDesk.ask.why",
+          "group": "1_aiDesk@2",
+          "when": "aiDesk.active && editorHasSelection && resourceScheme =~ /^(file|ai-desk-plan)$/"
+        },
+        {
+          "command": "aiDesk.ask.example",
+          "group": "1_aiDesk@3",
+          "when": "aiDesk.active && editorHasSelection && resourceScheme =~ /^(file|ai-desk-plan)$/"
+        },
+        {
+          "command": "aiDesk.ask.free",
+          "group": "1_aiDesk@4",
+          "when": "aiDesk.active && editorHasSelection && resourceScheme =~ /^(file|ai-desk-plan)$/"
         }
       ]
     },
@@ -109,9 +223,24 @@
           "type": "string",
           "default": "python3",
           "description": "Pythonのコマンド"
+        },
+        "aiDesk.skillPrefix": {
+          "type": "string",
+          "default": "/",
+          "description": "スキルの名前の前に付ける文字。Codexなら $"
         }
       }
-    }
+    },
+    "configurationDefaults": {
+      "comments.openView": "never"
+    },
+    "keybindings": [
+      {
+        "command": "aiDesk.ask.what",
+        "key": "ctrl+alt+q",
+        "when": "aiDesk.active && (editorHasSelection || activeWebviewPanelId == 'aiDesk.screen')"
+      }
+    ]
   },
   "scripts": {
     "build": "tsc -p .",

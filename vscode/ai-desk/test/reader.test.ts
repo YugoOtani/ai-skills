@@ -8,7 +8,7 @@ const step = (番号: number, まとまり: string): Step => ({
 });
 const call = (...関係する手順: number[]): Call => ({ から: "A", へ: "B", すること: "", ファイル: "", 先頭: "", 開始: 1, コード: [], 関係する手順 });
 const scene = (場面: string, ...手順: Call[]): Scene => ({ 場面, 登場: ["A", "B"], 手順 });
-const viewOf = (手順: Step[], 場面: Scene[]): PlanView => ({ 版: 0, 機能: "", 作業場所: "", リポジトリ: "", 手順, 型: [], 場面, 仕様: {}, 図の問題: [] });
+const viewOf = (手順: Step[], 場面: Scene[]): PlanView => ({ 機能: "", 作業場所: "", リポジトリ: "", 手順, 型: [], 場面, 仕様: {}, 図の問題: [], 採用: [] });
 const sample = () => viewOf([step(1, "正常"), step(2, "正常"), step(3, "失敗"), step(4, REST)], [scene("正常", call(1), call(), call(1, 2)), scene("失敗", call(3))]);
 
 test("読む順に進むと、タブと場所がついてくる", () => {

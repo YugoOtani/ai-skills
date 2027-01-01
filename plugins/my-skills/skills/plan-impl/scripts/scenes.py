@@ -1,5 +1,6 @@
 """図のデータ(scenes.json)を、作業場所のコードと照らし合わせる"""
 import re, subprocess
+from functools import cache
 
 SCENES = "scenes.json"
 STEPS = "plan-steps"
@@ -9,6 +10,7 @@ STARTS_CLOSED, ENDS_OPEN = re.compile(r"^\s*[)\]}]"), re.compile(r"[{:(\[]\s*$")
 TEST_FILE = re.compile(r"(^|/)(tests?|spec|__tests__)/|[._-](test|spec)\.|(^|/)test_")
 
 
+@cache  # 手順と場所の組み合わせごとに、同じファイルを何度も読むため
 def show(work, revision, path):
     """その時点のファイル。なければ None"""
     done = subprocess.run(["git", "-C", str(work), "show", f"{revision}:{path}"], capture_output=True)

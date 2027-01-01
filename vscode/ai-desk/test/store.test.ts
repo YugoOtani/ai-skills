@@ -6,8 +6,7 @@ import * as path from "node:path";
 import { test, TestContext } from "node:test";
 import { excludeAiFolder } from "../src/exclude";
 import { readJson, writeJson } from "../src/record";
-import { readingOf } from "../src/screens";
-import { hasUnread, onboardingStatus, Row, rowsOf } from "../src/status";
+import { hasUnread, pageRows, Row, rowsOf } from "../src/status";
 import { Store } from "../src/store";
 
 const SKILLS = path.resolve(__dirname, "../../../../plugins/my-skills/skills");
@@ -44,21 +43,26 @@ test("見本を読むと、計画だけが未作成で、ほかは未読にな�
   assert.ok(rows(store).filter((x) => !x.status.missing).every((x) => x.status.unread));
 });
 
+test("タスクの画面は出さず、taskify のほかの画面は出す", async (t) => {
+  const { store } = sample(t);
+  await store.loadAll();
+  assert.deepEqual(rows(store).map((x) => x.screen.name), ["仕様", "テスト観点", "前提知識", "既存の処理", "関連する処理", "壊しやすいところ", "計画"]);
+});
+
 test("見た項目だけ点が消え、中身が変わるとまた付く", async (t) => {
   const { store, ai } = sample(t);
   await store.loadAll();
-  const tasks = Object.fromEntries(store.feature(FEATURE)!.sources.タスク.data.タスク.map((task: any) => [task.タスク, task]));
-  const [first, second] = Object.keys(tasks);
-  store.record.markChildSeen(FEATURE, "タスク", first, tasks);
-  assert.deepEqual(row(store, "タスク").children.slice(0, 2).map((child) => child.status.unread), [false, true]);
-  assert.equal(row(store, "タスク").status.unread, true);
+  const scenes = Object.fromEntries(store.feature(FEATURE)!.sources.タスク.data.既存の処理.map((scene: any) => [scene.場面, scene]));
+  const [first] = Object.keys(scenes);
+  store.record.markChildSeen(FEATURE, "既存の処理", first, scenes);
+  assert.deepEqual(row(store, "既存の処理").children.map((child) => child.status.unread), Object.keys(scenes).map((name) => name !== first));
+  assert.equal(row(store, "既存の処理").status.unread, true);
 
   store.record.markSeen(FEATURE, "前提知識", readJson(ai(`docs/tasks/${FEATURE}.json`)).前提知識);
   assert.equal(row(store, "前提知識").status.unread, false);
   change(ai(`docs/tasks/${FEATURE}.json`), (data) => (data.前提知識[0].答え = "違う答え"));
   await store.load(FEATURE);
   assert.equal(row(store, "前提知識").status.unread, true);
-  assert.equal(row(store, "タスク").children.find((child) => child.name === second)!.status.unread, true);
 });
 
 test("控えと答えが違うと、使っているところだけ古くなる", async (t) => {
@@ -73,28 +77,27 @@ test("控えと答えが違うと、使っているところだけ古くなる",
   const changed = tasks[0].仕様[0];
   change(ai(`docs/specs/${FEATURE}.json`), (data) => (data.仕様.find((question: any) => question.番号 === changed).答え = "名前も区別する"));
   await store.load(FEATURE);
-  assert.deepEqual(rows(store).filter((x) => x.status.old).map((x) => x.screen.name), ["タスク", "既存の処理"]);
-  assert.deepEqual(row(store, "タスク").children.map((child) => child.status.old), tasks.map((task: any) => task.仕様.includes(changed)));
+  assert.deepEqual(rows(store).filter((x) => x.status.old).map((x) => x.screen.name), ["既存の処理"]);
 });
 
 test("検査に通らなくなっても、前の内容が残る", async (t) => {
   const { store, ai } = sample(t);
   await store.loadAll();
-  const children = row(store, "タスク").children.length;
+  const children = row(store, "既存の処理").children.length;
   fs.writeFileSync(ai(`docs/tasks/${FEATURE}.json`), "{");
   await store.load(FEATURE);
-  assert.equal(row(store, "タスク").status.problems.length, 1);
-  assert.equal(row(store, "タスク").children.length, children);
+  assert.equal(row(store, "既存の処理").status.problems.length, 1);
+  assert.equal(row(store, "既存の処理").children.length, children);
   assert.deepEqual(row(store, "仕様").status.problems, []);
 });
 
-test("仕様が壊れても、タスクには問題を付けない", async (t) => {
+test("仕様が壊れても、taskify の画面には問題を付けない", async (t) => {
   const { store, ai } = sample(t);
   await store.loadAll();
   fs.writeFileSync(ai(`docs/specs/${FEATURE}.json`), "{");
   await store.load(FEATURE);
   assert.equal(row(store, "仕様").status.problems.length, 1);
-  assert.deepEqual(row(store, "タスク").status.problems, []);
+  assert.deepEqual(row(store, "既存の処理").status.problems, []);
 });
 
 test("スキルが見つからないときは、理由が問題として出る", async (t) => {
@@ -102,6 +105,14 @@ test("スキルが見つからないときは、理由が問題として出る",
   const broken = new Store(store.root, { python: "python3", skills: "/ない場所" });
   await broken.loadAll();
   assert.match(row(broken, "仕様").status.problems[0], /ない場所/);
+});
+
+test("名前は仕様の機能を出し、仕様がなければファイル名を出す", async (t) => {
+  const { store, ai } = sample(t);
+  writeJson(ai("docs/tasks/仕様なし.json"), {});
+  await store.loadAll();
+  assert.equal(store.titleOf(FEATURE), readJson(ai(`docs/specs/${FEATURE}.json`)).機能);
+  assert.equal(store.titleOf("仕様なし"), "仕様なし");
 });
 
 test("計画は、番号が一番大きいものを同じ機能として扱う", (t) => {
@@ -131,18 +142,10 @@ test("片付けと解説の記録は、ほかの記録を消さない", async (t
   store.record.setArchived(FEATURE, true);
   store.record.setArchived("別", true);
   store.record.setArchived(FEATURE, false);
-  store.record.markOnboardingSeen({ x: 1 });
-  assert.deepEqual(store.record.read(), { 見た中身: { [FEATURE]: { 仕様: [] } }, 片付けた機能: ["別"], 見た解説: { x: 1 } });
-  assert.equal(onboardingStatus(store.onboarding, store.record.read()).unread, store.onboarding.data !== undefined);
+  store.record.markPageSeen("UML", { x: 1 });
+  assert.deepEqual(store.record.read(), { 見た中身: { [FEATURE]: { 仕様: [] } }, 片付けた機能: ["別"], 見た解説: { UML: { x: 1 } } });
+  assert.equal(pageRows(store.onboarding, store.record.read()).length, 6);
   assert.equal(hasUnread(store.feature(FEATURE)!, store.record.read()), true);
-});
-
-test("タスクで読むコードには、図の説明が名前として付く", (t) => {
-  const { ai } = sample(t);
-  const tasks = readJson(ai(`docs/tasks/${FEATURE}.json`));
-  const reading = readingOf(tasks, tasks.タスク[0].タスク);
-  assert.equal(reading.length, tasks.タスク[0].読む.length);
-  assert.ok(reading.every(({ label }) => !label.includes(":")));
 });
 
 test(".ai/ を1回だけ除外に足し、すでに無視されていれば足さない", async (t) => {

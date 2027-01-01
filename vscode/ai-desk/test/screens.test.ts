@@ -1,0 +1,92 @@
+import * as assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { test } from "node:test";
+import { saveChoice } from "../src/choices";
+import { readJson } from "../src/record";
+import { Reader } from "../src/reader";
+import { ONBOARDING_PAGES, SCREENS } from "../src/screens";
+import { flowHtml, fragileHtml, knowledgeHtml, specHtml, testsHtml } from "../src/screens/documents";
+import { planHtml } from "../src/screens/planScreen";
+import { PAGES } from "../src/screens/repository";
+import { termsOf, Writer } from "../src/screens/text";
+
+const SKILLS = path.resolve(__dirname, "../../../../plugins/my-skills/skills");
+const example = (file: string) => readJson(path.join(SKILLS, file));
+const onboarding = { 用語集: { ドメインの用語: [["注文", "買う約束"], ["注文番号", "注文を見分ける数"]], コードに出る名前: [["`cancel`", "取り消す処理"]] } };
+const writerOf = (before?: unknown) => new Writer(termsOf(onboarding), before);
+const count = (html: string, pattern: RegExp) => html.match(pattern)?.length ?? 0;
+
+test("文は無害にし、用語は長いものを優先して最初の1回だけ印を付ける", () => {
+  const html = writerOf().inline("<b>注文番号と注文と注文</b> `cancel` `x<y`");
+  assert.ok(!html.includes("<b>"));
+  assert.equal(count(html, /class="term"/g), 3);
+  assert.match(html, /data-tip="注文を見分ける数">注文番号</);
+  assert.match(html, /data-tip="取り消す処理"><code>cancel</);
+  assert.match(html, /<code>x&lt;y</);
+});
+
+test("[[語]] は用語集の意味、[[語|説明]] はその場の説明を出す", () => {
+  assert.match(writerOf().inline("[[注文]]"), /data-tip="買う約束">注文</);
+  assert.match(writerOf().inline("[[在庫|残りの数]]"), /data-tip="残りの数">在庫</);
+});
+
+test("変わった文だけに縦線が付き、初めて見る画面には付かない", () => {
+  const spec = { 機能: "見本", 仕様: [{ 番号: "Q1", 問い: "同じ", 答え: "新しい答え" }] };
+  assert.equal(count(specHtml(spec, writerOf([{ 問い: "同じ", 答え: "前の答え" }])), /changed/g), 1);
+  assert.equal(count(specHtml(spec, writerOf()), /changed/g), 0);
+});
+
+test("仕様には理由と捨てた案を出さず、答えのない問いは未決と出す", () => {
+  const question = { 番号: "Q1", 問い: "問い", 答え: "答え", 理由: "隠す理由", 捨てた案: [["隠す案", "隠す説明"]] };
+  const html = specHtml({ 機能: "見本", 仕様: [question, { 番号: "Q2", 問い: "まだ" }] }, writerOf());
+  assert.ok(!html.includes("隠す"));
+  assert.equal(count(html, /未決/g), 1);
+});
+
+test("付属の見本の画面が、全部組み立てられる", () => {
+  const [spec, tasks] = [example("taskify/examples/spec.json"), example("taskify/examples/tasks.json")];
+  const pages = example("onboarding/examples/placeholder.json");
+  assert.deepEqual(Object.keys(PAGES), ONBOARDING_PAGES);
+  const htmls = [
+    specHtml(spec, writerOf()),
+    testsHtml(spec, writerOf()),
+    knowledgeHtml(tasks.前提知識, writerOf()),
+    fragileHtml(tasks.壊しやすいところ, writerOf()),
+    ...tasks.既存の処理.map((scene: any) => flowHtml(scene, 0, writerOf())),
+    ...ONBOARDING_PAGES.map((page) => PAGES[page](pages, writerOf())),
+    PAGES.UML({ ...pages, UML: example("onboarding/examples/other-uml.json").UMLの例 }, writerOf()),
+  ];
+  htmls.forEach((html) => assert.ok(html.length > 0 && !/undefined|NaN|Infinity|\[object/.test(html), html.slice(0, 300)));
+});
+
+test("計画の場面は、選んだ矢印に関わる断片だけを並べる", () => {
+  const step = (番号: number) => ({ 番号, まとまり: "場面1", 変更内容: `変更${番号}`, 印: `k${番号}`, コミット: "", 仕様: [], 前提: [], 文: [], ファイル: [{ ファイル: "a", 行: [] }] });
+  const call = (...関係する手順: number[]) => ({ から: "A", へ: "B", すること: "頼む", ファイル: "a", 先頭: "", 開始: 1, コード: [], 関係する手順 });
+  const view = { 機能: "", 作業場所: "", リポジトリ: "", 手順: [step(1), step(2)], 型: [], 場面: [{ 場面: "場面1", 登場: ["A", "B"], 手順: [call(1), call(2), call()] }], 仕様: {}, 図の問題: [], 採用: [] };
+  const reader = new Reader(view);
+  reader.selectPlace(1);
+  const html = planHtml(view, reader, writerOf());
+  assert.ok(html.includes("変更2") && !html.includes("変更1"));
+  reader.selectPlace(2);
+  assert.match(planHtml(view, reader, writerOf()), /計画では変わりません/);
+});
+
+test("理由だけが変わっても、仕様は未読にならない", () => {
+  const { contentOf } = SCREENS.find((screen) => screen.name === "仕様")!;
+  const spec = (理由: string) => ({ 仕様: [{ 番号: "Q1", 問い: "問い", 答え: "答え", 理由 }] });
+  assert.deepEqual(contentOf(spec("前")), contentOf(spec("後")));
+});
+
+test("選んだ案を書き、観点か案がなければ書かない", (t) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "ai-desk-"));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const file = path.join(folder, "spec.json");
+  fs.copyFileSync(path.join(SKILLS, "spec-qa/examples/spec.json"), file);
+  const target = readJson(file).テスト観点.find((x: any) => x.選択肢);
+  assert.equal(saveChoice(file, "ない観点", target.選択肢[0][0]), false);
+  assert.equal(saveChoice(file, target.観点, "ない案"), false);
+  assert.equal(saveChoice(file, target.観点, target.選択肢[1][0]), true);
+  assert.equal(readJson(file).テスト観点.find((x: any) => x.選択肢).選んだ案, target.選択肢[1][0]);
+});

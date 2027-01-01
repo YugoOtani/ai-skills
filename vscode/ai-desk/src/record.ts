@@ -7,7 +7,7 @@ const INDENT = 1;
 
 export interface RecordData {
   見た中身: Record<string, Record<string, Content>>;
-  見た解説?: Content;
+  見た解説: Children;
   片付けた機能: string[];
 }
 
@@ -29,7 +29,7 @@ export class SeenRecord {
   /** ほかのウィンドウやAIも書くので、毎回読み直す */
   read(): RecordData {
     const saved = this.readSaved();
-    return { ...saved, 見た中身: saved?.見た中身 ?? {}, 片付けた機能: saved?.片付けた機能 ?? [] };
+    return { ...saved, 見た中身: saved?.見た中身 ?? {}, 見た解説: saved?.見た解説 ?? {}, 片付けた機能: saved?.片付けた機能 ?? [] };
   }
 
   markSeen(feature: string, screen: string, content: Content): void {
@@ -45,8 +45,9 @@ export class SeenRecord {
     this.markSeen(feature, screen, { ...Object.fromEntries(kept), [child]: current[child] });
   }
 
-  markOnboardingSeen(content: Content): void {
-    writeJson(this.file, { ...this.read(), 見た解説: content });
+  markPageSeen(page: string, content: Content): void {
+    const data = this.read();
+    writeJson(this.file, { ...data, 見た解説: { ...data.見た解説, [page]: content } });
   }
 
   setArchived(feature: string, archived: boolean): void {

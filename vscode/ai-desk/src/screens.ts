@@ -2,13 +2,13 @@
 
 export const SPEC = "仕様";
 export const TESTS = "テスト観点";
-export const TASKS = "タスク";
 export const KNOWLEDGE = "前提知識";
 export const FLOW = "既存の処理";
 export const RELATED = "関連する処理";
 export const FRAGILE = "壊しやすいところ";
 export const PLAN = "計画";
 
+/** 画面のもとになるJSON。「タスク」は taskify が作る docs/tasks/ のもの */
 export type SourceName = "仕様" | "タスク" | "計画";
 /** 画面の中身。下に並ぶものがある画面は、名前ごとに分ける */
 export type Content = unknown;
@@ -28,7 +28,8 @@ export interface Place {
   end: number;
 }
 
-const HIDDEN_IN_SPEC = ["決め方", "前提", "根拠"];
+const HIDDEN_IN_SPEC = ["決め方", "前提", "根拠", "理由", "捨てた案"];
+export const ONBOARDING_PAGES = ["何をする道具か", "前提知識", "用語集", "アプリ以外のファイル", "UML", "ソースファイル"];
 const TYPES_GROUP = "型";
 const PLACE = /^(.+):(\d+)-(\d+)$/;
 
@@ -55,7 +56,6 @@ function planGroups(view: any): Children {
 export const SCREENS: Screen[] = [
   { name: SPEC, source: "仕様", hasChildren: false, contentOf: (spec) => spec.仕様.map((question: object) => without(question, HIDDEN_IN_SPEC)) },
   { name: TESTS, source: "仕様", hasChildren: false, contentOf: (spec) => spec.テスト観点 },
-  { name: TASKS, source: "タスク", hasChildren: true, contentOf: (tasks) => byName(tasks.タスク, "タスク") },
   { name: KNOWLEDGE, source: "タスク", hasChildren: false, contentOf: (tasks) => tasks.前提知識 },
   { name: FLOW, source: "タスク", hasChildren: true, contentOf: (tasks) => byName(tasks.既存の処理, "場面") },
   { name: RELATED, source: "タスク", hasChildren: true, contentOf: (tasks) => byName(tasks.関連する処理, "見出し") },
@@ -63,25 +63,12 @@ export const SCREENS: Screen[] = [
   { name: PLAN, source: "計画", hasChildren: true, contentOf: planGroups },
 ];
 
-export const onboardingContent = (onboarding: object): Content => without(onboarding, ["コミット"]);
+/** リポジトリの解説。1ページずつ分ける */
+export const onboardingPages = (onboarding: any): Children => Object.fromEntries(ONBOARDING_PAGES.map((page) => [page, onboarding[page]]));
 
 export const isEmpty = (content: Content): boolean => Object.keys(content as object).length === 0;
 
 export function parsePlace(text: string): Place | undefined {
   const found = PLACE.exec(text);
   return found ? { file: found[1], start: Number(found[2]), end: Number(found[3]) } : undefined;
-}
-
-/** タスクで読むコード。名前は、図か断片に載っているものを使う */
-export function readingOf(tasks: any, taskName: string): { label: string; place: Place }[] {
-  const steps = tasks.既存の処理.flatMap((scene: any) => scene.手順);
-  const labels = new Map<string, string>([
-    ...steps.map((step: any) => [step.場所, step.すること] as [string, string]).reverse(),
-    ...tasks.関連する処理.map((item: any) => [item.場所, item.見出し] as [string, string]),
-  ]);
-  const task = tasks.タスク.find((candidate: any) => candidate.タスク === taskName);
-  return (task?.読む ?? []).flatMap((text: string) => {
-    const place = parsePlace(text);
-    return place ? [{ label: labels.get(text) ?? text, place }] : [];
-  });
 }

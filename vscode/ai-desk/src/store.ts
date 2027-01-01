@@ -58,6 +58,11 @@ export class Store {
     return this.features.get(name);
   }
 
+  /** 画面に出す名前。仕様がまだなければ、ファイル名を使う */
+  titleOf(name: string): string {
+    return this.features.get(name)?.sources.仕様.data?.機能 ?? name;
+  }
+
   async loadAll(first?: string): Promise<void> {
     const names = this.names;
     this.forgetExcept(names);
@@ -66,13 +71,23 @@ export class Store {
     for (const name of names.filter((candidate) => candidate !== first)) await this.load(name);
   }
 
-  async load(name: string): Promise<void> {
+  /** 計画は読むのに時間がかかるので、仕様とタスクを先に使えるようにして onDocuments で知らせる */
+  async load(name: string, onDocuments: () => void = () => {}): Promise<void> {
     const isLatest = this.beginLoad(name);
     const before = this.features.get(name)?.sources;
-    const [spec, tasks, plan] = await Promise.all([this.loadSpec(name, before?.仕様), this.loadTasks(name, before?.タスク), this.loadPlan(name, before?.計画)]);
+    const planLoading = this.loadPlan(name, before?.計画);
+    const [spec, tasks] = await Promise.all([this.loadSpec(name, before?.仕様), this.loadTasks(name, before?.タスク)]);
     if (!isLatest()) return;
-    if (!this.names.includes(name)) this.features.delete(name);
-    else this.features.set(name, { name, sources: { 仕様: spec, タスク: blameSpec(spec, tasks, before?.タスク), 計画: blameSpec(spec, plan, before?.計画) }, basedOn: this.readBasedOn(name) });
+    const documents = { 仕様: spec, タスク: blameSpec(spec, tasks, before?.タスク) };
+    this.put(name, { ...documents, 計画: before?.計画 ?? MISSING });
+    onDocuments();
+    const plan = await planLoading;
+    if (isLatest()) this.put(name, { ...documents, 計画: blameSpec(spec, plan, before?.計画) });
+  }
+
+  private put(name: string, sources: Feature["sources"]): void {
+    if (this.names.includes(name)) this.features.set(name, { name, sources, basedOn: this.readBasedOn(name) });
+    else this.features.delete(name);
   }
 
   refreshBasedOn(): void {
@@ -94,6 +109,10 @@ export class Store {
 
   inAi(...parts: string[]): string {
     return path.join(this.root, AI_FOLDER, ...parts);
+  }
+
+  specFile(name: string): string {
+    return this.inAi("docs", "specs", name + JSON_SUFFIX);
   }
 
   // ---- 名前 ----
@@ -137,7 +156,7 @@ export class Store {
   }
 
   private loadSpec(name: string, before?: Source): Promise<Source> {
-    return this.loadChecked(this.inAi("docs", "specs", name + JSON_SUFFIX), "spec-qa/scripts/build_spec.py", before);
+    return this.loadChecked(this.specFile(name), "spec-qa/scripts/build_spec.py", before);
   }
 
   private loadTasks(name: string, before?: Source): Promise<Source> {

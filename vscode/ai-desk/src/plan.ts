@@ -1,4 +1,4 @@
-/** python/plan_data.py の load_view が返す形。キーは plan.json に合わせて日本語にしている */
+/** plan-impl の review.py view が返す形。キーは plan.json に合わせて日本語にしている */
 
 /** 種類、行番号、中身。種類は "+" "-" " "。"@" は離れた場所の区切り */
 export type Row = [kind: string, line: number, text: string];
@@ -56,7 +56,6 @@ export interface Scene {
 }
 
 export interface PlanView {
-  版: number;
   機能: string;
   作業場所: string;
   リポジトリ: string;
@@ -65,4 +64,6 @@ export interface PlanView {
   場面: Scene[];
   仕様: Record<string, [question: string, answer: string]>;
   図の問題: string[];
+  /** 採用済みの断片の印 */
+  採用: string[];
 }

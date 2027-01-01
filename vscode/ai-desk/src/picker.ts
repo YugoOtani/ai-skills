@@ -33,10 +33,11 @@ function itemsOf(store: Store, selected: string | undefined): FeatureItem[] {
   const itemOf = (name: string, button: vscode.QuickInputButton): FeatureItem => {
     const feature = store.feature(name);
     const unread = button === ARCHIVE && feature && hasUnread(feature, record);
-    return { feature: name, label: `$(${name === selected ? "check" : "blank"}) ${name}`, description: unread ? "●" : undefined, buttons: [button] };
+    return { feature: name, label: `$(${name === selected ? "check" : "blank"}) ${store.titleOf(name)}`, description: unread ? "●" : undefined, buttons: [button] };
   };
-  const archived = store.names.filter((name) => record.片付けた機能.includes(name));
-  const current = store.names.filter((name) => !archived.includes(name));
+  const names = [...store.names].sort((a, b) => store.titleOf(a).localeCompare(store.titleOf(b), "ja"));
+  const archived = names.filter((name) => record.片付けた機能.includes(name));
+  const current = names.filter((name) => !archived.includes(name));
   const separator: FeatureItem = { label: "終わったもの", kind: vscode.QuickPickItemKind.Separator };
   return [...current.map((name) => itemOf(name, ARCHIVE)), ...(archived.length ? [separator] : []), ...archived.map((name) => itemOf(name, RESTORE))];
 }
