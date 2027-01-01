@@ -29,8 +29,8 @@ export function remakeText(prefix: string, skill: Skill, feature: string, screen
   return oneLine(`${prefix}${skill} ${target}を今の仕様に合わせて作り直して`);
 }
 
-/** コメントは件数にかかわらず、1つの文でまとめて頼む */
-export const commentText = (prefix: string, name: string): string => oneLine(`${prefix}revise ${name} のコメントに対応して`);
+/** コメントは件数にかかわらず、1つの文でまとめて頼む。リポジトリの解説の分も、名前を並べて一緒に頼む */
+export const commentText = (prefix: string, names: string[]): string => oneLine(`${prefix}revise ${names.join(" と ")} のコメントに対応して`);
 
 export const fixText = (prefix: string, target: string): string => oneLine(`${prefix}revise ${target}の検査エラーを直して`);
 

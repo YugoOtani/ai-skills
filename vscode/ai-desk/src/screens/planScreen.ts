@@ -3,7 +3,7 @@ import { Decision, keyOnScreen } from "../decisions";
 import { PlanView, Step, TypePlace } from "../plan";
 import { Reader, TYPES } from "../reader";
 import { itemAt } from "../textPath";
-import { sequenceSvg } from "./sequence";
+import { sceneText, sequenceSvg } from "./sequence";
 import { editable, escape, Writer } from "./text";
 
 const CIRCLE = '<circle cx="8" cy="8" r="6.5"/>';
@@ -14,7 +14,8 @@ const currentIf = (condition: boolean): string => (condition ? 'aria-current="tr
 export function planHtml(view: PlanView, reader: Reader, writer: Writer, decide: (step: Step) => Decision): string {
   const steps = reader.listed.map((step) => stepHtml(step, decide(step), reader, writer)).join("") || '<p class="sub">計画では変わりません</p>';
   const canvas = canvasHtml(view, reader, writer);
-  return canvas ? `<div class="canvas">${canvas}</div><div class="steps">${steps}</div>` : steps;
+  const scene = view.場面.find((candidate) => candidate.場面 === reader.tab);
+  return canvas ? `${scene ? sceneText(scene.場面) : ""}<div class="canvas">${canvas}</div><div class="steps">${steps}</div>` : steps;
 }
 
 function canvasHtml(view: PlanView, reader: Reader, writer: Writer): string {

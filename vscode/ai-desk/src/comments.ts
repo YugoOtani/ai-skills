@@ -3,7 +3,7 @@ import { readJson, writeJson } from "./record";
 
 export const CODE = "コード";
 export const PLAN_CODE = "計画の差分";
-const PERSON = "本人";
+export const PERSON = "本人";
 const OPEN = "未対応";
 const REPLIED = "返事あり";
 const CLOSED = "閉じた";

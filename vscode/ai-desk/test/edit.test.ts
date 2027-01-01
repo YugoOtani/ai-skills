@@ -110,7 +110,7 @@ test("未決の問いが残っていても、ほかの答えは直せる", async
 
 test("まだ見ていない場面は、図の文を直しても未読のまま", async (t) => {
   const { store, tasks } = await sample(t);
-  const scenes = SCREENS.find((screen) => screen.name === "既存の処理")!.contentOf(tasks) as Children;
+  const screen = SCREENS.find((candidate) => candidate.name === "既存の処理")!;
   const scene = tasks.既存の処理[0];
   const path: TextPath = ["既存の処理", itemAt(0, scene, "場面"), "手順", itemAt(0, scene.手順[0], "場所"), "すること"];
   const save = (before: string, after: string) => saveEdit(store, { source: "タスク", feature: FEATURE, screen: "既存の処理" }, { paths: [path], before, after });
@@ -118,7 +118,7 @@ test("まだ見ていない場面は、図の文を直しても未読のまま",
   assert.deepEqual(await save(scene.手順[0].すること, "言い換え"), { kind: "保存した" });
   await store.load(FEATURE);
   assert.equal(isUnread(), true);
-  store.record.markChildSeen(FEATURE, "既存の処理", scene.場面, { ...scenes, [scene.場面]: store.feature(FEATURE)!.sources.タスク.data.既存の処理[0] });
+  store.record.markChildSeen(FEATURE, "既存の処理", scene.場面, screen.contentOf(store.feature(FEATURE)!.sources.タスク.data) as Children);
   assert.deepEqual(await save("言い換え", "もう一度"), { kind: "保存した" });
   await store.load(FEATURE);
   assert.equal(isUnread(), false);

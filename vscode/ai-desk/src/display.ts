@@ -4,7 +4,7 @@ import { ArrowPlace, arrowsAt, Cursor } from "./arrows";
 import { saveChoice } from "./choices";
 import { addComment, appendComment, closeComment, Comment, CommentPlace, commentsOn, dropComment } from "./comments";
 import { CodePane } from "./code";
-import { commentsInPlan, decisionOf } from "./decisions";
+import { commentsInPlan, decisionOf, stepOf } from "./decisions";
 import { EditTarget, Outcome } from "./edit";
 import { KeptNote, notesOn, PlacedNote, removeNote } from "./keptNotes";
 import { Lines } from "./lines";
@@ -12,7 +12,7 @@ import { PlanView } from "./plan";
 import { Page, Press, ScreenPanel, Target } from "./panel";
 import { Reader } from "./reader";
 import { Lack, lacksOf, quote, REPOSITORY, Skill, SKILL_OF } from "./request";
-import { Children, Content, FLOW, FRAGILE, KNOWLEDGE, onboardingPages, parsePlace, Place, PLAN, RELATED, Screen, SCREENS, SPEC, TESTS } from "./screens";
+import { Children, Content, FLOW, FRAGILE, isEmpty, KNOWLEDGE, labelOf, ONBOARDING_PAGES, onboardingPages, parsePlace, Place, PLAN, RELATED, Screen, SCREENS, SPEC, TESTS } from "./screens";
 import { flowHtml, fragileHtml, knowledgeHtml, missingHtml, problemHtml, requestHtml, specHtml, testsHtml } from "./screens/documents";
 import { planHtml } from "./screens/planScreen";
 import { PAGES, SOURCE_PAGE } from "./screens/repository";
@@ -26,8 +26,8 @@ export type Shown = { kind: "成果物"; feature: string; screen: string; child?
 interface Handlers {
   onSeen(): void;
   onPage(page: string): void;
-  /** キーで、ほかの場面へ移った */
-  onScene(screen: string, child: string): void;
+  /** キーかコメントの一覧から、ほかの画面や場面へ移った */
+  onScene(screen: string, child?: string): void;
   run(action: () => Promise<void>): void;
   onCreate(skill: Skill, feature?: string): void;
   onRequest(request: string): Promise<void>;
@@ -38,6 +38,9 @@ interface Handlers {
   /** 書き換えを保存して、読み直す */
   onEdit(target: EditTarget, change: TextChange): Promise<Outcome>;
 }
+
+/** 開いたときに見せる、画面の中の場所 */
+type Spot = Pick<Page, "node" | "comment">;
 
 const JOINT = " の";
 const CAN_MOVE = "aiDesk.canMove";
@@ -108,12 +111,50 @@ export class Display implements vscode.Disposable {
     else if (shown.screen === PLAN) await this.moveStep(shown, offset);
   }
 
-  async open(shown: Shown, node?: string): Promise<void> {
+  async open(shown: Shown, spot: Spot = {}): Promise<void> {
     this.plan = undefined;
-    await this.openScreen(shown, node);
+    await this.openScreen(shown, spot);
   }
 
-  private async openScreen(shown: Shown, node?: string): Promise<void> {
+  /** コメントを付けた文のある画面を開き、その枠を見せる。コードに付けたものは、ここでは開かない */
+  async openComment(name: string, comment: Comment): Promise<void> {
+    const spot = { comment: comment.番号 };
+    if (name === REPOSITORY) return this.openCommentedPage(comment.場所.画面, spot);
+    const shown = this.commentedScreen(name, comment);
+    if (shown.screen !== PLAN || shown.child === undefined) await this.open(shown, spot);
+    else await this.openScreen(this.readCommented(shown, shown.child, comment), spot);
+    this.handlers.onScene(shown.screen, this.shown?.kind === "成果物" ? this.shown.child : shown.child);
+  }
+
+  private async openCommentedPage(page: string, spot: Spot): Promise<void> {
+    if (!ONBOARDING_PAGES.includes(page)) throw new Error(goneText(page));
+    await this.open({ kind: "解説", page }, spot);
+    this.handlers.onPage(page);
+  }
+
+  /** 項目がなくなっていれば、commentsOn と同じく先頭の項目にする */
+  private commentedScreen(feature: string, { 場所 }: Comment): Shown & { kind: "成果物" } {
+    const screen = SCREENS.find((candidate) => candidate.name === 場所.画面);
+    const shown = { kind: "成果物" as const, feature, screen: 場所.画面 };
+    const content = screen && this.content(shown);
+    if (!screen || (content !== undefined && isEmpty(content))) throw new Error(goneText(場所.画面));
+    if (!screen.hasChildren || content === undefined) return shown;
+    const names = Object.keys(content as Children);
+    return { ...shown, child: names.find((name) => name === 場所.項目) ?? names[0] };
+  }
+
+  /** 断片に付いたコメントなら、その断片が並ぶ場面にする */
+  private readCommented(shown: Shown & { kind: "成果物" }, child: string, comment: Comment): Shown {
+    const view: PlanView = this.source(shown).data;
+    const reader = new Reader(view);
+    const step = stepOf(view, comment);
+    reader.selectTab(child);
+    if (step) reader.goTo(step);
+    this.plan = { view, reader };
+    return { ...shown, child: reader.tab };
+  }
+
+  private async openScreen(shown: Shown, spot: Spot = {}): Promise<void> {
     this.focus(shown);
     if (shown.kind === "成果物" && shown.screen === RELATED && shown.child !== undefined) return this.openRelated(shown, shown.child);
     this.setShown(shown);
@@ -123,7 +164,7 @@ export class Display implements vscode.Disposable {
     this.isLackShown = false;
     this.target = null;
     this.here = [];
-    await this.code.makeRoom(() => this.panel.open({ ...this.page(shown), node }));
+    await this.code.makeRoom(() => this.panel.open({ ...this.page(shown), ...spot }));
     this.markSeen(shown);
     await this.openFirstCode(shown);
     await this.markHere();
@@ -218,7 +259,7 @@ export class Display implements vscode.Disposable {
     const problem = problems.length ? problemHtml(problems[0]) : "";
     const isReady = data !== undefined && this.content(shown) !== undefined;
     const body = isReady ? this.body(shown, data) : problem ? "" : missingHtml(lacks);
-    const name = shown.kind === "解説" ? shown.page : (shown.child ?? shown.screen);
+    const name = shown.kind === "解説" ? shown.page : shown.child === undefined ? shown.screen : labelOf(screenOf(shown.screen), data, shown.child);
     return { key: JSON.stringify(shown), title: GROUP_LABELS[name] ?? name, html: problem + body, ...extra };
   }
 
@@ -382,7 +423,7 @@ export class Display implements vscode.Disposable {
   }
 
   private async openModule(module: string): Promise<void> {
-    await this.open({ kind: "解説", page: SOURCE_PAGE }, module);
+    await this.open({ kind: "解説", page: SOURCE_PAGE }, { node: module });
     this.handlers.onPage(SOURCE_PAGE);
   }
 
@@ -437,6 +478,8 @@ export class Display implements vscode.Disposable {
     else if (reader.place) await this.code.openCurrent(reader.place);
   }
 }
+
+const goneText = (screen: string): string => `コメントを付けた画面「${screen}」は、もうありません`;
 
 const screenOf = (name: string): Screen => SCREENS.find((screen) => screen.name === name)!;
 

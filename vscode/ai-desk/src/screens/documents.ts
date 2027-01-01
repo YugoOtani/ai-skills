@@ -1,7 +1,7 @@
 /** 文が並ぶ画面。仕様、テスト観点、前提知識、壊しやすいところ、既存の処理 */
 import { Lack } from "../request";
 import { itemAt, TextPath } from "../textPath";
-import { Sequence, sequenceSvg } from "./sequence";
+import { sceneText, Sequence, sequenceSvg } from "./sequence";
 import { escape, Writer } from "./text";
 
 const UNDECIDED = '<p class="sub">未決</p>';
@@ -38,8 +38,8 @@ export const fragileHtml = (items: any[], writer: Writer): string =>
   items.map((item, index) => `<section>${writer.block(item.すると, "sub", ["壊しやすいところ", itemAt(index, item, "起きること"), "すると"])}${writer.block(item.起きること, "main", ["壊しやすいところ", itemAt(index, item, "すると"), "起きること"])}<button class="place mono" data-code="${escape(item.場所)}">${escape(item.場所)}</button></section>`).join("");
 
 /** path は、データの中のこの場面までの道順 */
-export const flowHtml = (scene: Sequence, now: number | undefined, path: TextPath, writer: Writer): string =>
-  `<div class="canvas">${sequenceSvg(scene, now, writer, (arrow, index) => [...path, "手順", itemAt(index, arrow, "場所"), "すること"])}</div>`;
+export const flowHtml = (scene: Sequence & { 場面: string }, now: number | undefined, path: TextPath, writer: Writer): string =>
+  `${sceneText(scene.場面)}<div class="canvas">${sequenceSvg(scene, now, writer, (arrow, index) => [...path, "手順", itemAt(index, arrow, "場所"), "すること"])}</div>`;
 
 export const missingHtml = (lacks: Lack[]): string => `<div class="center"><div><button class="primary" data-create>作る</button>${lacksHtml(lacks)}</div></div>`;
 

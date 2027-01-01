@@ -16,14 +16,14 @@ let isSent = false;
 const openNodes = () => new Set([...document.querySelectorAll("details[open]")].map((node) => node.dataset.node));
 
 /* 同じ画面が書き換わっただけなら、読んでいた位置と開いていたフォルダを保つ */
-const redraw = () => show({ ...shownPage, node: undefined }, true);
+const redraw = () => show({ ...shownPage, node: undefined, comment: undefined }, true);
 
 function show(next, isForced = false) {
-  const { key, html, node, notes, comments, here } = next;
+  const { key, html, node, comment, notes, comments, here } = next;
   shownPage = next;
   const isSame = key === shownKey;
   const boxes = JSON.stringify([notes, comments]);
-  if (isSame && html === shownHtml && boxes === shownBoxes && !node && !isForced) return markHere(here);
+  if (isSame && html === shownHtml && boxes === shownBoxes && !node && !comment && !isForced) return markHere(here);
   shownHtml = html;
   shownBoxes = boxes;
   const canvasTop = isSame ? page.querySelector(".canvas")?.scrollTop : 0;
@@ -32,6 +32,7 @@ function show(next, isForced = false) {
   const openedBoxes = isSame ? boxNames(".note:not([hidden])") : new Set();
   const closedBoxes = isSame ? new Set([...page.querySelectorAll(".note[data-reply][hidden]")].map((box) => box.dataset.reply)) : new Set();
   const input = isSame ? inputNow() : undefined;
+  if (comment) openedBoxes.add(commentBoxName(comment));
   shownKey = key;
   tip.hidden = true;
   page.innerHTML = html;
@@ -46,7 +47,10 @@ function show(next, isForced = false) {
   if (canvas) canvas.scrollTop = canvasTop ?? 0;
   page.querySelector(".canvas .now, .type[aria-current]")?.scrollIntoView({ block: "nearest" });
   if (node) openNode(node);
+  if (comment) page.querySelector(`[data-box="${commentBoxName(comment)}"]`)?.scrollIntoView({ block: "center" });
 }
+
+const commentBoxName = (number) => `comment${number}`;
 
 function restoreDraft(isSame) {
   const input = page.querySelector(".request textarea");
@@ -205,7 +209,7 @@ function noteBox(note) {
 /* AIの返事がまだなければ消せる。あれば、確かめて閉じる */
 function talkBox(comment) {
   const number = comment.番号;
-  const name = `comment${number}`;
+  const name = commentBoxName(number);
   const box = boxOf(name, "talk");
   if (comment.状態 === "返事あり") box.dataset.reply = `${number}:${comment.やりとり.length}`;
   const isAnswered = comment.やりとり.some((one) => one.だれ === "AI");

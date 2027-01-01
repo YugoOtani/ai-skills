@@ -1,8 +1,9 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { readCommitted } from "./baseText";
-import { Comment } from "./comments";
+import { Comment, CommentPlace } from "./comments";
 import { Decision, decisionOf } from "./decisions";
+import { findBlock } from "./lineMap";
 import { AdoptedWhy, CodeNotes, StepWhy } from "./notes";
 import { ChangedFile, Place as PlanPlace, PlanView, Statement, Step } from "./plan";
 import { Place } from "./screens";
@@ -55,14 +56,23 @@ export class CodePane implements vscode.Disposable {
     await this.openLines(file, start, end);
   }
 
-  async openStep(view: PlanView, step: Step, fileName: string): Promise<void> {
+  /** コメントを付けた行。文が動いていれば付いていき、なければ元の行を見せる */
+  async openCommented({ ファイル: file, 行: lines, 文: text }: CommentPlace): Promise<void> {
+    const [first, last] = lines!;
+    const document = await vscode.workspace.openTextDocument(this.uriOf(file!));
+    const start = findBlock(document.getText().split("\n"), text, first) ?? Math.min(first, document.lineCount);
+    await this.openPlace({ file: file!, start, end: start + last - first });
+  }
+
+  /** line は、差分の右側で見せる行。なければ、最初に変わる行 */
+  async openStep(view: PlanView, step: Step, fileName: string, line?: number): Promise<void> {
     const file = step.ファイル.find((changed) => changed.ファイル === fileName) ?? step.ファイル[0];
     const before = committedUri({ work: view.作業場所, revision: `${step.コミット}^`, file: file.ファイル });
     const after = afterUri(view, step, file);
     this.opened = { work: view.作業場所, key: step.印, file: file.ファイル };
     const title = `${step.番号}. ${step.変更内容}`;
     this.notes.showStep(after, step.印, whysOf(view, step, file));
-    await this.show(after, async () => void (await vscode.commands.executeCommand("vscode.diff", before, after, title, this.openOptions(firstChange(file)))));
+    await this.show(after, async () => void (await vscode.commands.executeCommand("vscode.diff", before, after, title, this.openOptions(line === undefined ? firstChange(file) : line - 1))));
   }
 
   /** 計画が読み直されたら、開いている差分のwhyも新しくする */

@@ -52,7 +52,7 @@ test("タスクの画面は出さず、taskify のほかの画面は出す", asy
 test("見た項目だけ点が消え、中身が変わるとまた付く", async (t) => {
   const { store, ai } = sample(t);
   await store.loadAll();
-  const scenes = Object.fromEntries(store.feature(FEATURE)!.sources.タスク.data.既存の処理.map((scene: any) => [scene.場面, scene]));
+  const scenes = row(store, "既存の処理").screen.contentOf(store.feature(FEATURE)!.sources.タスク.data) as any;
   const [first] = Object.keys(scenes);
   store.record.markChildSeen(FEATURE, "既存の処理", first, scenes);
   assert.deepEqual(row(store, "既存の処理").children.map((child) => child.status.unread), Object.keys(scenes).map((name) => name !== first));
@@ -178,4 +178,21 @@ test("見た中身が同じなら、記録を書き直さない", async (t) => {
   markAll({ x: 1 });
   assert.equal(isWrittenBy(() => markAll({ x: 1 })), false);
   assert.equal(isWrittenBy(() => markAll({ x: 2 })), true);
+});
+
+test("場面は短い名を出し、なければもとの名前を出す。短い名が変わっても未読にしない", async (t) => {
+  const { store, ai } = sample(t);
+  await store.loadAll();
+  const [first, second] = row(store, "既存の処理").children;
+  assert.deepEqual([first.name, first.label], ["〇〇を実行したとき", "〇〇の実行"]);
+  const screen = row(store, "既存の処理").screen;
+  store.record.markChildSeen(FEATURE, screen.name, first.name, screen.contentOf(store.feature(FEATURE)!.sources.タスク.data) as any);
+  change(ai(`docs/tasks/${FEATURE}.json`), (tasks) => {
+    tasks.既存の処理[0].短い名 = "別の名";
+    delete tasks.既存の処理[1].短い名;
+  });
+  await store.loadAll();
+  const [renamed, unnamed] = row(store, "既存の処理").children;
+  assert.deepEqual([renamed.label, renamed.status.unread], ["別の名", false]);
+  assert.equal(unnamed.label, second.name);
 });

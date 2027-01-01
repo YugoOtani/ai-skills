@@ -238,6 +238,14 @@ export class CodeNotes implements vscode.Disposable, vscode.CodeLensProvider {
     this.handlers.onAdd(place, text);
   }
 
+  /** 一覧から選んだコメントの枠を開く */
+  async openTalk(number: number): Promise<void> {
+    if (!this.isShown) await this.toggle(true);
+    await Promise.all(vscode.workspace.textDocuments.map((document) => this.sync(document)));
+    const threads = [...this.threads.values()].flatMap((inDocument) => [...inDocument.values()]);
+    threads.filter((thread) => this.numbers.get(thread) === number).forEach((thread) => (thread.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded));
+  }
+
   private placeOf(document: vscode.TextDocument, first: number, last: number): CommentPlace {
     const at = { ファイル: fileOf(document.uri, this.root)!, 行: [first + 1, last + 1] as [number, number], 文: textIn(document, first, last) };
     if (document.uri.scheme !== PLAN_SCHEME) return { 画面: CODE, ...at };

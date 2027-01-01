@@ -71,6 +71,7 @@ test("計画の場面は、選んだ矢印に関わる断片だけを並べる",
   reader.selectPlace(1);
   const html = planHtml(view, reader, writerOf(), () => "未決");
   assert.ok(html.includes("変更2") && !html.includes("変更1"));
+  assert.match(html, /<p class="scene">場面1</);
   reader.selectPlace(2);
   assert.match(planHtml(view, reader, writerOf(), () => "未決"), /計画では変わりません/);
 });
@@ -82,7 +83,7 @@ test("計画の画面は、型のコードを出さず、どの断片にも採�
   const reader = new Reader(view);
   reader.selectTab("型");
   const html = planHtml(view, reader, writerOf(), ({ 番号 }) => (["未決", "採用", "不採用"] as const)[番号 - 1]);
-  assert.ok(html.includes("点数") && !html.includes("class Point"));
+  assert.ok(html.includes("点数") && !html.includes("class Point") && !html.includes('class="scene"'));
   assert.deepEqual([...html.matchAll(/aria-label="([^"]*)"/g)].map(([, label]) => label), ["未決", "採用", "不採用"]);
 });
 

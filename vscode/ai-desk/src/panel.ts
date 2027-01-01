@@ -26,6 +26,8 @@ export interface Page {
   here: number[];
   /** 開いておくモジュール */
   node?: string;
+  /** 枠を開いて見せるコメントの番号 */
+  comment?: number;
 }
 
 const VIEW_TYPE = "aiDesk.screen";

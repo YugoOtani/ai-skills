@@ -39,6 +39,10 @@
         {
           "id": "aiDesk.repository",
           "name": "リポジトリ"
+        },
+        {
+          "id": "aiDesk.comments",
+          "name": "コメント"
         }
       ]
     },
@@ -135,13 +139,21 @@
         }
       },
       {
-        "command": "aiDesk.sendPageComments",
-        "title": "コメントをまとめて頼む",
+        "command": "aiDesk.openComment",
+        "title": "コメントを付けた場所を開く",
+        "category": "ai-desk"
+      },
+      {
+        "command": "aiDesk.closeListedComment",
+        "title": "閉じる",
         "category": "ai-desk",
-        "icon": {
-          "light": "media/icons/send-comments-light.svg",
-          "dark": "media/icons/send-comments-dark.svg"
-        }
+        "icon": "$(check)"
+      },
+      {
+        "command": "aiDesk.dropListedComment",
+        "title": "このコメントを消す",
+        "category": "ai-desk",
+        "icon": "$(trash)"
       },
       {
         "command": "aiDesk.openCodeReply",
@@ -266,7 +278,15 @@
           "when": "false"
         },
         {
-          "command": "aiDesk.sendPageComments",
+          "command": "aiDesk.openComment",
+          "when": "false"
+        },
+        {
+          "command": "aiDesk.closeListedComment",
+          "when": "false"
+        },
+        {
+          "command": "aiDesk.dropListedComment",
           "when": "false"
         },
         {
@@ -345,13 +365,8 @@
         },
         {
           "command": "aiDesk.sendComments",
-          "group": "navigation@-1",
-          "when": "view == aiDesk.screens && aiDesk.hasOpenComments"
-        },
-        {
-          "command": "aiDesk.sendPageComments",
           "group": "navigation",
-          "when": "view == aiDesk.repository && aiDesk.hasOpenPageComments"
+          "when": "view == aiDesk.comments && aiDesk.hasOpenComments"
         }
       ],
       "view/item/context": [
@@ -359,6 +374,16 @@
           "command": "aiDesk.remake",
           "group": "inline",
           "when": "view == aiDesk.screens && viewItem == old"
+        },
+        {
+          "command": "aiDesk.closeListedComment",
+          "group": "inline",
+          "when": "view == aiDesk.comments && viewItem == answered"
+        },
+        {
+          "command": "aiDesk.dropListedComment",
+          "group": "inline",
+          "when": "view == aiDesk.comments && viewItem == asked"
         }
       ],
       "webview/context": [

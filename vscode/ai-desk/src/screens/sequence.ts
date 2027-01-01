@@ -56,6 +56,9 @@ const HEAD_HEIGHT = 34;
 const rowY = (index: number): number => ROW * index + TOP_MARGIN;
 const widthOfText = (text: string): number => [...text].reduce((sum, char) => sum + (char.charCodeAt(0) > LAST_ASCII ? WIDE_CHAR : NARROW_CHAR), 0);
 
+/** 図の上に出す、どういう場面かの説明 */
+export const sceneText = (text: string): string => `<p class="scene">${escape(text)}</p>`;
+
 export function sequenceSvg(scene: Sequence, now: number | undefined, writer: Writer, pathOf: PathOf): string {
   const size = scene.登場.length > MANY_ACTORS ? TIGHT : ROOMY;
   const xs = new Map(scene.登場.map((name, index) => [name, size.edge + size.gap * index]));

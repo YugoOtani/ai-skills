@@ -81,6 +81,21 @@ class CheckAndNotes(InDocuments):
             self.change(path, lambda data: data.update({"余分": 1}))
             self.assertTrue(any("余分" in x for x in self.check(script, path)["エラー"]), script)
 
+    def test_short_names_are_optional_and_checked(self):
+        def report(*names):
+            def rename(tasks):
+                for scene, name in zip(tasks["既存の処理"], names):
+                    scene.pop("短い名", None)
+                    scene.update({"短い名": name} if name is not None else {})
+            self.change(self.tasks, rename)
+            found = self.check(TASKIFY, self.tasks)
+            return found["エラー"], [x for x in found["警告"] if "短い名" in x]
+        self.assertEqual(report(None, None), ([], []))
+        self.assertEqual(report("実行", "追加"), ([], []))
+        self.assertEqual(len(report("同じ", "同じ")[1]), 1)
+        self.assertEqual(len(report("あ" * 13, "追加")[1]), 1)
+        self.assertEqual(len(report("", "追加")[0]), 1)
+
     def test_problems_before_checking_are_reported_as_json(self):
         self.spec.write_text("{", encoding="utf-8")
         self.assertTrue(self.check(SPEC_QA, self.spec)["エラー"])

@@ -8,6 +8,10 @@ export type Decision = "未決" | "採用" | "不採用";
 const REJECTED: Decision = "不採用";
 /** 断片の行の番号と、断片の印 */
 const STEP_KEY = /^(?:\d+番の変更|[0-9a-f]{12})$/;
+const STEP_MARK = /^[0-9a-f]{12}$/;
+
+/** 断片の印か。本人には読めない */
+export const isStepMark = (key: string): boolean => STEP_MARK.test(key);
 
 export const keyOnScreen = (step: Step): string => `${step.番号}番の変更`;
 
@@ -53,7 +57,7 @@ export function commentsInPlan(view: PlanView, listed: Step[], child: string, na
 }
 
 /** 番号も印も作り直すと変わるので、なければ文で探す */
-function stepOf(view: PlanView, { 場所 }: Comment): Step | undefined {
+export function stepOf(view: PlanView, { 場所 }: Comment): Step | undefined {
   if (!STEP_KEY.test(場所.キー ?? "")) return undefined;
   const isPart = (step: Step) => keyOnScreen(step) === 場所.キー && step.変更内容.includes(場所.文);
   return view.手順.find((step) => step.印 === 場所.キー || isPart(step)) ?? view.手順.find((step) => step.変更内容 === 場所.文);

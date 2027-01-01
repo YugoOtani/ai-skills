@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
-import { askText, codePlace, createText, fixText, lacksOf, quote, remakeText } from "../src/request";
+import { askText, codePlace, commentText, createText, fixText, lacksOf, quote, remakeText } from "../src/request";
 import { requestTarget } from "../src/requestFile";
 import { Source } from "../src/store";
 
@@ -17,6 +17,11 @@ test("入れる文は、いつも1行で、制御文字を含まない", () => {
   assert.equal(quote("a\r\nb\tc\u001b[A\u0003"), "「a b c [A」");
   assert.equal(quote("あ".repeat(41)), `「${"あ".repeat(40)}…」`);
   assert.equal(fixText("/", "x の仕様"), "/revise x の仕様の検査エラーを直して");
+});
+
+test("コメントを頼む文は、名前が2つあっても1つにまとめる", () => {
+  assert.equal(commentText("/", ["x"]), "/revise x のコメントに対応して");
+  assert.equal(commentText("/", ["x", "リポジトリの解説"]), "/revise x と リポジトリの解説 のコメントに対応して");
 });
 
 test("作り直す文は、テスト観点なら画面の名前も入れる", () => {

@@ -2,7 +2,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { Comment, commentsOn, hasNewReply, SeenReplies } from "./comments";
 import { RecordData } from "./record";
-import { Children, Content, FLOW, isEmpty, ONBOARDING_PAGES, onboardingPages, PLAN, Screen, SCREENS, TESTS } from "./screens";
+import { Children, Content, FLOW, isEmpty, labelOf, ONBOARDING_PAGES, onboardingPages, PLAN, Screen, SCREENS, TESTS } from "./screens";
 import { Answers, Feature, Source } from "./store";
 
 export interface Status {
@@ -13,7 +13,10 @@ export interface Status {
 }
 
 export interface ChildRow {
+  /** 記録やコメントと照らし合わせる名前 */
   name: string;
+  /** 一覧に出す名前 */
+  label: string;
   status: Status;
 }
 
@@ -42,16 +45,16 @@ function rowOf(screen: Screen, feature: Feature, record: RecordData): Row | unde
   if (content && isEmpty(content)) return undefined;
   const seen = record.見た中身[feature.name]?.[screen.name];
   const changed = changedAnswers(screen, feature);
-  const children = content && screen.hasChildren ? childRows(content as Children, (seen ?? {}) as Children) : [];
+  const children = content && screen.hasChildren ? childRows(content as Children, (seen ?? {}) as Children, (name) => labelOf(screen, source.data, name)) : [];
   const replied = (child?: string) => hasNewReply(commentsOn(screen.name, child, children.map((row) => row.name), feature.comments), record.見た返事[feature.name]);
   children.forEach((child) => (child.status.unread ||= replied(child.name)));
   const unread = screen.hasChildren ? children.some((child) => child.status.unread) : isUnread(content, seen) || replied();
   return { screen, children, status: { missing: !source.exists, unread, old: changed.length > 0, problems: source.problems } };
 }
 
-function childRows(contents: Children, seen: Children): ChildRow[] {
+function childRows(contents: Children, seen: Children, labelOfChild: (name: string) => string): ChildRow[] {
   const statusOf = (name: string, content: Content): Status => ({ missing: false, unread: isUnread(content, seen[name]), old: false, problems: [] });
-  return Object.entries(contents).map(([name, content]) => ({ name, status: statusOf(name, content) }));
+  return Object.entries(contents).map(([name, content]) => ({ name, label: labelOfChild(name), status: statusOf(name, content) }));
 }
 
 const isUnread = (content: Content | undefined, seen: Content | undefined): boolean => content !== undefined && !isDeepStrictEqual(content, seen);
@@ -72,5 +75,5 @@ export function hasUnread(feature: Feature, record: RecordData): boolean {
 export function pageRows(source: Source, record: RecordData, comments: Comment[], seen: SeenReplies | undefined): ChildRow[] {
   const contents: Children = source.data ? onboardingPages(source.data) : {};
   const statusOf = (page: string): Status => ({ missing: !source.exists, unread: isUnread(contents[page], record.見た解説[page]) || hasNewReply(commentsOn(page, undefined, [], comments), seen), old: false, problems: source.problems });
-  return ONBOARDING_PAGES.map((name) => ({ name, status: statusOf(name) }));
+  return ONBOARDING_PAGES.map((name) => ({ name, label: name, status: statusOf(name) }));
 }

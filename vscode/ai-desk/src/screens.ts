@@ -20,6 +20,8 @@ export interface Screen {
   hasChildren: boolean;
   /** データから、画面の中身を取り出す */
   contentOf(data: any): Content;
+  /** 下に並ぶ場面。短い名を引くのに使う */
+  scenesOf?(data: any): any[];
 }
 
 export interface Place {
@@ -28,6 +30,8 @@ export interface Place {
   end: number;
 }
 
+/** 一覧とタブに出すだけの名前。変わっても未読にしない */
+const SHORT_NAME = "短い名";
 const HIDDEN_IN_SPEC = ["決め方", "前提", "根拠", "理由", "捨てた案"];
 export const ONBOARDING_PAGES = ["何をする道具か", "前提知識", "用語集", "アプリ以外のファイル", "UML", "ソースファイル"];
 const TYPES_GROUP = "型";
@@ -57,11 +61,15 @@ export const SCREENS: Screen[] = [
   { name: SPEC, source: "仕様", hasChildren: false, contentOf: (spec) => spec.仕様.map((question: object) => without(question, HIDDEN_IN_SPEC)) },
   { name: TESTS, source: "仕様", hasChildren: false, contentOf: (spec) => spec.テスト観点 },
   { name: KNOWLEDGE, source: "タスク", hasChildren: false, contentOf: (tasks) => tasks.前提知識 },
-  { name: FLOW, source: "タスク", hasChildren: true, contentOf: (tasks) => byName(tasks.既存の処理, "場面") },
+  { name: FLOW, source: "タスク", hasChildren: true, contentOf: (tasks) => byName(tasks.既存の処理.map((scene: object) => without(scene, [SHORT_NAME])), "場面"), scenesOf: (tasks) => tasks.既存の処理 },
   { name: RELATED, source: "タスク", hasChildren: true, contentOf: (tasks) => byName(tasks.関連する処理, "見出し") },
   { name: FRAGILE, source: "タスク", hasChildren: false, contentOf: (tasks) => tasks.壊しやすいところ },
-  { name: PLAN, source: "計画", hasChildren: true, contentOf: planGroups },
+  { name: PLAN, source: "計画", hasChildren: true, contentOf: planGroups, scenesOf: (view) => view.場面 },
 ];
+
+/** 一覧とタブに出す名前。短い名がなければ、もとの名前 */
+export const labelOf = (screen: Screen, data: any, name: string): string =>
+  (data && screen.scenesOf?.(data).find((scene) => scene.場面 === name)?.[SHORT_NAME]) ?? name;
 
 /** リポジトリの解説。1ページずつ分ける */
 export const onboardingPages = (onboarding: any): Children => Object.fromEntries(ONBOARDING_PAGES.map((page) => [page, onboarding[page]]));

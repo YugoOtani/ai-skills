@@ -53,6 +53,7 @@ export interface Call extends Place {
 
 export interface Scene {
   場面: string;
+  短い名?: string;
   登場: string[];
   手順: Call[];
 }
