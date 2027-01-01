@@ -2,10 +2,12 @@
 import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
 import { Comment } from "./comments";
+import { Outcome } from "./edit";
 import { KeptNote, PlacedNote } from "./keptNotes";
+import { TextChange } from "./textPath";
 
 /** 画面で押されたもの */
-export type Press = { place: number } | { step: string; file?: string } | { code: string } | { viewpoint: number; choice: string } | { module: string } | { create: true } | { request: string } | { fix: true } | { go: "解説" | "仕様" } | { target: Target | null } | { remove: KeptNote } | { add: Target; body: string } | { append: number; body: string } | { close: number } | { drop: number };
+export type Press = { place: number } | { step: string; file?: string } | { code: string } | { viewpoint: number; choice: string } | { module: string } | { create: true } | { request: string } | { fix: true } | { go: "解説" | "仕様" } | { target: Target | null } | { remove: KeptNote } | { add: Target; body: string } | { append: number; body: string } | { close: number } | { drop: number } | { edit: TextChange; id: string };
 
 /** 選んでいる文と、その番号など */
 export interface Target {
@@ -73,6 +75,16 @@ export class ScreenPanel implements vscode.Disposable {
   /** 選んでいる文の下に、コメントの入力欄を開く */
   compose(): void {
     void this.panel?.webview.postMessage({ compose: true });
+  }
+
+  /** 右クリックした文を、入力欄に替える */
+  edit(): void {
+    void this.panel?.webview.postMessage({ startEdit: true });
+  }
+
+  /** 書き換えの結果。保存できていれば欄が閉じる */
+  answerEdit(id: string, outcome: Outcome): void {
+    void this.panel?.webview.postMessage({ edited: id, outcome });
   }
 
   dispose(): void {

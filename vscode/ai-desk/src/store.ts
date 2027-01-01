@@ -46,6 +46,7 @@ export class Store {
   private readonly features = new Map<string, Feature>();
   /** 遅れて終わった古い読み込みで、新しい結果を上書きしない */
   private readonly latestLoad = new Map<string, number>();
+  private readonly loading = new Map<string, Promise<void>>();
   private loadCount = 0;
 
   constructor(readonly root: string, private readonly tools: Tools) {
@@ -75,7 +76,13 @@ export class Store {
   }
 
   /** 計画は読むのに時間がかかるので、仕様とタスクを先に使えるようにして onDocuments で知らせる */
-  async load(name: string, onDocuments: () => void = () => {}): Promise<void> {
+  load(name: string, onDocuments: () => void = () => {}): Promise<void> {
+    const loading = this.loadSources(name, onDocuments);
+    this.loading.set(name, loading);
+    return loading;
+  }
+
+  private async loadSources(name: string, onDocuments: () => void): Promise<void> {
     const isLatest = this.beginLoad(name);
     const before = this.features.get(name)?.sources;
     const planLoading = this.loadPlan(name, before?.計画);
@@ -91,6 +98,20 @@ export class Store {
   private put(name: string, sources: Feature["sources"]): void {
     if (this.names.includes(name)) this.features.set(name, { name, sources, basedOn: this.readBasedOn(name), comments: this.commentsOf(name) });
     else this.features.delete(name);
+  }
+
+  /** 書き換えたあとに呼ぶ。解説の用語は、仕様とタスクの検査にも使うが、そちらはファイルの変化で読み直す */
+  async reload(feature: string | undefined): Promise<void> {
+    if (feature === undefined) return this.loadOnboarding();
+    void this.load(feature);
+    await this.settled(feature);
+  }
+
+  /** ファイルの変化で別の読み込みが始まると、先の結果は捨てられる。最後の読み込みまで待つ */
+  private async settled(name: string): Promise<void> {
+    const last = this.loading.get(name);
+    await last;
+    if (last !== this.loading.get(name)) await this.settled(name);
   }
 
   /** 控えとコメントを読み直す */
@@ -117,6 +138,14 @@ export class Store {
 
   specFile(name: string): string {
     return this.inAi("docs", "specs", name + JSON_SUFFIX);
+  }
+
+  tasksFile(name: string): string {
+    return this.inAi("docs", "tasks", name + JSON_SUFFIX);
+  }
+
+  get onboardingFile(): string {
+    return this.inAi("docs", `onboarding${JSON_SUFFIX}`);
   }
 
   /** 「残して」と頼んだ質問。リポジトリの解説の分は、解説の名前で呼ぶ */
@@ -172,9 +201,8 @@ export class Store {
     [...this.features.keys()].filter((name) => !names.includes(name)).forEach((name) => this.features.delete(name));
   }
 
-  private async loadOnboarding(): Promise<void> {
-    const file = this.inAi("docs", `onboarding${JSON_SUFFIX}`);
-    this.onboarding = await this.loadChecked(file, "onboarding/scripts/build.py", this.onboarding);
+  async loadOnboarding(): Promise<void> {
+    this.onboarding = await this.loadChecked(this.onboardingFile, "onboarding/scripts/build.py", this.onboarding);
   }
 
   private loadSpec(name: string, before?: Source): Promise<Source> {
@@ -182,7 +210,7 @@ export class Store {
   }
 
   private loadTasks(name: string, before?: Source): Promise<Source> {
-    return this.loadChecked(this.inAi("docs", "tasks", name + JSON_SUFFIX), "taskify/scripts/build_tasks.py", before);
+    return this.loadChecked(this.tasksFile(name), "taskify/scripts/build_tasks.py", before);
   }
 
   private async loadChecked(file: string, script: string, before?: Source): Promise<Source> {
@@ -215,7 +243,7 @@ export class Store {
   }
 
   /** 検査は、問題があると終了コード1で終わる。標準出力があれば、それを結果とする */
-  private runSkill(script: string, args: string[]): Promise<string> {
+  runSkill(script: string, args: string[]): Promise<string> {
     const env = { ...process.env, PYTHONDONTWRITEBYTECODE: "1", PYTHONIOENCODING: "utf-8" };
     const command = [path.join(this.tools.skills, script), ...args];
     return new Promise((resolve, reject) => {

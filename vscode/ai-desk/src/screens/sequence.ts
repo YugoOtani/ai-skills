@@ -1,5 +1,6 @@
 /** シーケンス図のSVG。矢印を押すと data-place の番号が届く */
-import { escape, Writer } from "./text";
+import { TextPath } from "../textPath";
+import { editable, escape, Writer } from "./text";
 
 export interface Arrow {
   から: string;
@@ -8,6 +9,9 @@ export interface Arrow {
   /** 計画で変わる呼び出しなら、断片の番号が入る */
   関係する手順?: number[];
 }
+
+/** 矢印の文までの道順 */
+type PathOf = (arrow: any, index: number) => TextPath;
 
 export interface Sequence {
   登場: string[];
@@ -52,7 +56,7 @@ const HEAD_HEIGHT = 34;
 const rowY = (index: number): number => ROW * index + TOP_MARGIN;
 const widthOfText = (text: string): number => [...text].reduce((sum, char) => sum + (char.charCodeAt(0) > LAST_ASCII ? WIDE_CHAR : NARROW_CHAR), 0);
 
-export function sequenceSvg(scene: Sequence, now: number | undefined, writer: Writer): string {
+export function sequenceSvg(scene: Sequence, now: number | undefined, writer: Writer, pathOf: PathOf): string {
   const size = scene.登場.length > MANY_ACTORS ? TIGHT : ROOMY;
   const xs = new Map(scene.登場.map((name, index) => [name, size.edge + size.gap * index]));
   const width = widthOf(scene, size, xs);
@@ -60,7 +64,7 @@ export function sequenceSvg(scene: Sequence, now: number | undefined, writer: Wr
   const { runs, levels } = runsOf(scene.手順);
   const band = now === undefined ? "" : `<rect class="band" x="0" y="${rowY(now) - 28}" width="${width}" height="${ROW}" rx="5"/>`;
   const lives = [...xs.values()].map((x) => `<line class="life" x1="${x}" x2="${x}" y1="0" y2="${height}"/>`).join("");
-  const arrows = scene.手順.map((arrow, index) => arrowSvg(arrow, index, xs, width, levels[index], index === now, writer)).join("");
+  const arrows = scene.手順.map((arrow, index) => arrowSvg(arrow, index, xs, width, levels[index], index === now, writer, pathOf(arrow, index))).join("");
   const frame = (h: number) => `viewBox="0 0 ${width} ${h}" style="min-width:${width * MIN_ZOOM}px;max-width:${width * MAX_ZOOM}px"`;
   return `<div class="actors"><svg ${frame(HEAD_HEIGHT)}>${actorsSvg(xs, size)}</svg></div><svg ${frame(height)}>${ARROW_HEAD}${band}${lives}${barsSvg(runs, xs)}${arrows}</svg>`;
 }
@@ -78,7 +82,7 @@ function barsSvg(runs: Run[], xs: Map<string, number>): string {
   }).join("");
 }
 
-function arrowSvg(arrow: Arrow, index: number, xs: Map<string, number>, width: number, level: Level, isNow: boolean, writer: Writer): string {
+function arrowSvg(arrow: Arrow, index: number, xs: Map<string, number>, width: number, level: Level, isNow: boolean, writer: Writer, textPath: TextPath): string {
   const y = rowY(index);
   const [from, to] = [xs.get(arrow.から)!, xs.get(arrow.へ)!];
   const isSelf = from === to;
@@ -90,7 +94,7 @@ function arrowSvg(arrow: Arrow, index: number, xs: Map<string, number>, width: n
   const textY = isSelf ? y + 4 : y - LABEL_UP;
   const mark = writer.isChanged(arrow.すること) ? `<line class="changed-line" x1="${x - 4}" x2="${x - 4}" y1="${textY - 12}" y2="${textY + 3}"/>` : "";
   const classes = ["call", arrow.関係する手順?.length ? "touched" : "", isNow ? "now" : ""].filter(Boolean).join(" ");
-  return `<g class="${classes}" data-place="${index}" data-key="${escape(`${arrow.から}→${arrow.へ}`)}" tabindex="0" role="button" aria-label="${escape(`${arrow.へ} ${arrow.すること}`)}"><path class="arrow" d="${path}" marker-end="url(#head)"/>${mark}<text class="label" x="${x}" y="${textY}">${escape(arrow.すること)}</text><rect class="hit" x="0" y="${y - 28}" width="${width}" height="${ROW}"/></g>`;
+  return `<g class="${classes}" ${editable(textPath, arrow.すること)} data-place="${index}" data-key="${escape(`${arrow.から}→${arrow.へ}`)}" tabindex="0" role="button" aria-label="${escape(`${arrow.へ} ${arrow.すること}`)}"><path class="arrow" d="${path}" marker-end="url(#head)"/>${mark}<text class="label" x="${x}" y="${textY}">${escape(arrow.すること)}</text><rect class="hit" x="0" y="${y - 28}" width="${width}" height="${ROW}"/></g>`;
 }
 
 function widthOf(scene: Sequence, { gap, edge }: Size, xs: Map<string, number>): number {

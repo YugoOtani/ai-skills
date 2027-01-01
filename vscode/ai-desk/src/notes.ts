@@ -2,12 +2,14 @@
 import * as vscode from "vscode";
 import { Base } from "./baseText";
 import { CODE, Comment, CommentPlace, isReplied, isUnanswered, PLAN_CODE } from "./comments";
+import { EditTarget, Outcome } from "./edit";
 import { KeptNote, codePlaceOf } from "./keptNotes";
 import { findBlock } from "./lineMap";
 import { Lines } from "./lines";
 import { codePlace } from "./request";
 import { Remark, remarksOf, within } from "./remarks";
 import { Place } from "./screens";
+import { TextChange } from "./textPath";
 import { baseOf, fileOf, isBeforeSide, PLAN_SCHEME } from "./uris";
 
 export const CONTROLLER = "ai-desk";
@@ -31,11 +33,17 @@ export interface StepWhy {
   start: number;
   end: number;
   body: vscode.MarkdownString;
+  origin: Origin;
 }
 
-/** 枠の中の1つ分。contextValue が note なら、ごみ箱が付く */
+/** 書き換えるときの、元の文と場所 */
+type Origin = NonNullable<Remark["origin"]>;
+
+/** 枠の中の1つ分。contextValue が note ならごみ箱、why なら鉛筆が付く */
 interface BoxComment extends vscode.Comment {
   note?: KeptNote;
+  /** whyの、書き換えるもと */
+  why?: { source: EditTarget["source"]; origin: Origin };
 }
 
 interface Handlers {
@@ -44,11 +52,14 @@ interface Handlers {
   onAppend(number: number, body: string): void;
   onClose(number: number): void;
   onDrop(number: number): void;
+  onEdit(source: EditTarget["source"], change: TextChange): Promise<Outcome>;
 }
 
 const ASKED = "asked";
 const ANSWERED = "answered";
 const ASK = "直してほしいこと";
+const EDIT_WHAT = "aiDesk.editWhat";
+const NOW_IN_FILE = "今のファイルの文";
 const TALKERS: Record<string, string> = { 本人: "自分" };
 
 interface Box {
@@ -83,6 +94,8 @@ export class CodeNotes implements vscode.Disposable, vscode.CodeLensProvider {
   private remarks: Remark[] = [];
   private step: { uri: string; key: string; whys: StepWhy[] } | undefined;
   private isShown: boolean;
+  /** whyを書き換えている枠。終わるまで、データが変わっても作り直さない */
+  private readonly editing = new Map<vscode.CommentThread, { why: BoxComment; before: string; others: readonly vscode.Comment[] }>();
 
   constructor(private readonly root: string, private readonly lines: Lines, private readonly memory: vscode.Memento, private readonly handlers: Handlers) {
     this.controller.options = { placeHolder: ASK, prompt: ASK };
@@ -97,6 +110,10 @@ export class CodeNotes implements vscode.Disposable, vscode.CodeLensProvider {
       vscode.commands.registerCommand("aiDesk.showNotes", () => this.toggle(true)),
       vscode.commands.registerCommand("aiDesk.removeNote", ({ note }: BoxComment) => note && handlers.onRemoveNote(note)),
       vscode.commands.registerCommand("aiDesk.saveComment", ({ thread, text }: vscode.CommentReply) => text.trim() && this.withNumber(thread, (number) => handlers.onAppend(number, text))),
+      vscode.commands.registerCommand(EDIT_WHAT, (origin: Origin) => this.editWhat(origin)),
+      vscode.commands.registerCommand("aiDesk.editWhy", (why: BoxComment) => this.startWhy(why)),
+      vscode.commands.registerCommand("aiDesk.saveWhy", (why: BoxComment) => this.saveWhy(why)),
+      vscode.commands.registerCommand("aiDesk.cancelWhy", (why: BoxComment) => this.endWhy(this.threadOf(why))),
       vscode.commands.registerCommand("aiDesk.closeComment", (thread: vscode.CommentThread) => this.withNumber(thread, handlers.onClose)),
       vscode.commands.registerCommand("aiDesk.dropComment", (thread: vscode.CommentThread) => this.withNumber(thread, handlers.onDrop)),
     ];
@@ -186,9 +203,9 @@ export class CodeNotes implements vscode.Disposable, vscode.CodeLensProvider {
 
   private async entries(document: vscode.TextDocument): Promise<Entry[]> {
     const located = await this.located(document);
-    const whys = located.filter((remark) => remark.kind === "why").map(({ lineNow, text }) => ({ start: lineNow, end: lineNow, comment: whyComment(new vscode.MarkdownString(text)) }));
+    const whys = located.filter((remark) => remark.kind === "why").map(({ lineNow, text, origin }) => ({ start: lineNow, end: lineNow, comment: whyComment(new vscode.MarkdownString(text), { source: "タスク", origin: origin! }) }));
     const isStep = this.step?.uri === document.uri.toString();
-    const stepWhys = isStep ? this.step!.whys.map(({ start, end, body }) => ({ start, end, comment: whyComment(body) })) : [];
+    const stepWhys = isStep ? this.step!.whys.map(({ start, end, body, origin }) => ({ start, end, comment: whyComment(body, { source: "計画", origin }) })) : [];
     return [...whys, ...stepWhys, ...this.noteEntries(document)];
   }
 
@@ -232,6 +249,73 @@ export class CodeNotes implements vscode.Disposable, vscode.CodeLensProvider {
     });
   }
 
+  // ---- 書き換える ----
+  /** ほかで変わっていたら今の文を、検査に通らなければ理由を添えて、もう一度開く */
+  private async editWhat({ raw, paths }: Origin): Promise<void> {
+    let [before, value, prompt]: [string, string, string | undefined] = [raw, raw, undefined];
+    for (;;) {
+      const after = await vscode.window.showInputBox({ value, prompt, ignoreFocusOut: true, valueSelection: [value.length, value.length] });
+      if (after === undefined || after.trim() === before) return;
+      const outcome = await this.handlers.onEdit("タスク", { paths, before, after });
+      if (outcome.kind === "保存した") return;
+      value = after;
+      prompt = outcome.kind === "違う" ? `${NOW_IN_FILE}: ${outcome.current}` : outcome.reason;
+      before = outcome.kind === "違う" ? outcome.current : before;
+    }
+  }
+
+  private threadOf(why: BoxComment): vscode.CommentThread | undefined {
+    const isSame = (thread: vscode.CommentThread) => thread.comments.includes(why) || this.editing.get(thread)?.why === why;
+    return [...this.threads.values()].flatMap((threads) => [...threads.values()]).find(isSame);
+  }
+
+  private startWhy(why: BoxComment): void {
+    const thread = this.threadOf(why);
+    if (!thread || this.editing.has(thread)) return;
+    const { raw } = why.why!.origin;
+    const input: BoxComment = { ...why, body: raw, mode: vscode.CommentMode.Editing };
+    const others = thread.comments;
+    this.editing.set(thread, { why: input, before: raw, others });
+    thread.comments = others.map((comment) => (comment === why ? input : comment));
+  }
+
+  private async saveWhy(why: BoxComment): Promise<void> {
+    const thread = this.threadOf(why);
+    const state = thread && this.editing.get(thread);
+    if (!state) return;
+    const after = typeof why.body === "string" ? why.body : why.body.value;
+    if (after.trim() === state.before) return this.endWhy(thread);
+    const { source, origin } = why.why!;
+    const outcome = await this.handlers.onEdit(source, { paths: origin.paths, before: state.before, after });
+    if (outcome.kind === "保存した") return this.endWhy(thread);
+    const isDifferent = outcome.kind === "違う";
+    const notice: BoxComment = { author: { name: isDifferent ? NOW_IN_FILE : "保存できません" }, body: new vscode.MarkdownString(isDifferent ? outcome.current : outcome.reason), mode: vscode.CommentMode.Preview };
+    const input: BoxComment = { ...why, body: after, mode: vscode.CommentMode.Editing };
+    this.editing.set(thread, { ...state, why: input, before: isDifferent ? outcome.current : state.before });
+    thread.comments = [notice, input, ...state.others.filter((comment) => (comment as BoxComment).why !== why.why)];
+  }
+
+  /** 枠を今のデータで作り直す。開いたままにする */
+  private endWhy(thread: vscode.CommentThread | undefined): void {
+    if (!thread || !this.editing.has(thread)) return;
+    const line = thread.range?.end.line;
+    const document = [...this.threads].find(([, threads]) => [...threads.values()].includes(thread))?.[0];
+    this.editing.delete(thread);
+    this.threads.forEach((threads) => [...threads].filter(([, other]) => other === thread).forEach(([key]) => threads.delete(key)));
+    thread.dispose();
+    if (document) void this.sync(document).then(() => this.expand(document, line));
+  }
+
+  private expand(document: vscode.TextDocument, line: number | undefined): void {
+    const found = [...(this.threads.get(document)?.values() ?? [])].find((thread) => thread.range?.end.line === line && !this.numbers.has(thread));
+    if (found) found.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded;
+  }
+
+  private remove(thread: vscode.CommentThread): void {
+    this.editing.delete(thread);
+    thread.dispose();
+  }
+
   // ---- 枠 ----
   private syncSoon(document: vscode.TextDocument): void {
     clearTimeout(this.timers.get(document));
@@ -241,7 +325,7 @@ export class CodeNotes implements vscode.Disposable, vscode.CodeLensProvider {
   private forget(document: vscode.TextDocument): void {
     clearTimeout(this.timers.get(document));
     this.timers.delete(document);
-    this.threads.get(document)?.forEach((thread) => thread.dispose());
+    this.threads.get(document)?.forEach((thread) => this.remove(thread));
     this.threads.delete(document);
   }
 
@@ -253,9 +337,11 @@ export class CodeNotes implements vscode.Disposable, vscode.CodeLensProvider {
     if (document.isClosed || document.version !== version) return;
     const before = this.threads.get(document) ?? new Map<string, vscode.CommentThread>();
     const shown = this.isShown ? [...boxesOf(entries), ...this.talkBoxes(document)] : [];
-    const boxes = new Map(shown.map((box) => [box.key, box]));
-    [...before].filter(([key]) => !boxes.has(key)).forEach(([, thread]) => thread.dispose());
-    this.threads.set(document, new Map([...boxes].map(([key, box]) => [key, this.place(document.uri, box, before.get(key))])));
+    const kept = [...before].filter(([, thread]) => this.editing.has(thread));
+    const isKept = (box: Box) => kept.some(([key, thread]) => key === box.key || (!box.talk && thread.range?.end.line === box.end - 1));
+    const boxes = new Map(shown.filter((box) => !isKept(box)).map((box) => [box.key, box]));
+    [...before].filter(([key, thread]) => !boxes.has(key) && !this.editing.has(thread)).forEach(([, thread]) => this.remove(thread));
+    this.threads.set(document, new Map([...kept, ...[...boxes].map(([key, box]) => [key, this.place(document.uri, box, before.get(key))] as const)]));
   }
 
   private place(uri: vscode.Uri, box: Box, before?: vscode.CommentThread): vscode.CommentThread {
@@ -299,7 +385,7 @@ function boxesOf(entries: Entry[]): Box[] {
 
 const textOf = (entries: Entry[]): string => JSON.stringify(entries.map(({ comment }) => [comment.author.name, (comment.body as vscode.MarkdownString).value]));
 
-const whyComment = (body: vscode.MarkdownString): BoxComment => ({ author: { name: "why" }, body, mode: vscode.CommentMode.Preview });
+const whyComment = (body: vscode.MarkdownString, why: BoxComment["why"]): BoxComment => ({ author: { name: "why" }, body, mode: vscode.CommentMode.Preview, contextValue: "why", why });
 
 const noteComment = (note: KeptNote): BoxComment => ({ author: { name: note.問い }, body: new vscode.MarkdownString(note.答え), mode: vscode.CommentMode.Preview, contextValue: "note", note });
 
@@ -316,7 +402,7 @@ export function lastLineOf({ start, end }: vscode.Selection): number {
   return end.character === 0 && end.line > start.line ? end.line - 1 : end.line;
 }
 
-function lensOf({ kind, lineNow, text }: Located): vscode.CodeLens {
+function lensOf({ kind, lineNow, text, origin }: Located): vscode.CodeLens {
   const title = `${kind === "注意" ? WARNING_ICON : ""}${text.replace(/`/g, "").replace(/\$\(/g, "\\$(")}`;
-  return new vscode.CodeLens(new vscode.Range(lineNow - 1, 0, lineNow - 1, 0), { title, command: "", tooltip: text });
+  return new vscode.CodeLens(new vscode.Range(lineNow - 1, 0, lineNow - 1, 0), { title, command: origin ? EDIT_WHAT : "", arguments: [origin], tooltip: text });
 }

@@ -56,6 +56,13 @@ svg{display:block;width:100%;height:auto}svg text{font:13.5px var(--vscode-font-
 .note textarea{display:block;field-sizing:content;width:100%;min-height:32px;max-height:30vh;margin-top:6px;padding:4px 8px;resize:none;border:1px solid var(--vscode-input-border,var(--line));border-radius:4px;background:var(--vscode-input-background);color:var(--vscode-input-foreground);font:inherit}
 .note textarea:focus{outline:1px solid var(--vscode-focusBorder)}
 .corner{position:absolute;top:8px;right:10px;width:18px;height:18px;stroke:var(--sub)}.corner:hover{stroke:var(--vscode-foreground)}
+/* その場の編集 */
+[data-edit]:is(p,h1){cursor:text}:is(button,summary) [data-edit]{cursor:inherit}:is(p,h1)[data-edit]:hover{background:var(--vscode-list-hoverBackground)}:is(button,summary) [data-edit]:hover{background:none}
+[data-edit][hidden]{display:none}.edit{flex:none;max-width:860px;margin:4px 0}.edit .row{display:flex;align-items:flex-start;gap:8px}
+.edit textarea{flex:1;min-width:0;field-sizing:content;min-height:34px;max-height:40vh;padding:5px 9px;resize:none;border:1px solid var(--vscode-focusBorder);border-radius:4px;background:var(--vscode-input-background);color:var(--vscode-input-foreground);font:inherit;outline:none}
+.edit textarea:read-only{opacity:.6}.edit .ai{margin:2px 0 8px;padding-left:10px;border-left:2px solid var(--mark);white-space:pre-wrap}.edit .reason{margin-bottom:6px;color:var(--vscode-errorForeground)}
+.edit-button{flex:none;width:34px;height:34px;padding:8px;border:1px solid var(--line);border-radius:4px;stroke:var(--vscode-foreground)}.edit-button path{fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.edit-button.check{border-color:transparent;background:var(--vscode-button-background);stroke:var(--vscode-button-foreground)}.edit-button:disabled{opacity:.5}
 /* 計画 */
 .steps{flex:none;max-height:40vh;overflow:auto;border-top:1px solid var(--line);margin:0 -20px;padding:10px 20px 14px}
 .step{display:grid;grid-template-columns:36px minmax(0,1fr);width:100%;padding:3px 8px;border-radius:4px}

@@ -1,5 +1,6 @@
 /** 箱と矢印の図のSVG。段と列で置き場所が決まる。リポジトリの解説で使う */
-import { escape } from "./text";
+import { TextPath } from "../textPath";
+import { editable, escape } from "./text";
 
 export interface Box {
   name: string;
@@ -33,13 +34,14 @@ const PERSON = { width: 70, height: 86 };
 const NEARLY_ZERO = 1e-9;
 const TIP = '<defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="edge" d="M0 0L10 5L0 10"/></marker></defs>';
 
-export function boxesSvg(boxes: Box[], edges: Edge[]): string {
+/** pathOf は、矢印の文までの道順 */
+export function boxesSvg(boxes: Box[], edges: Edge[], pathOf: (index: number) => TextPath): string {
   const placed = new Map(boxes.map((box) => [box.name, place(box)]));
   const all = [...placed.values()];
   const width = Math.max(...all.map((box) => box.x + BOX_WIDTH / 2)) + PADDING;
   const height = Math.max(...all.map((box) => box.y + box.height / 2)) + PADDING;
   const isPaired = ([from, to]: Edge) => edges.some((edge) => edge[0] === to && edge[1] === from);
-  const lines = edges.map((edge) => edgeSvg(placed.get(edge[0])!, placed.get(edge[1])!, edge[2], isPaired(edge))).join("");
+  const lines = edges.map((edge, index) => edgeSvg(placed.get(edge[0])!, placed.get(edge[1])!, edge[2], isPaired(edge), pathOf(index))).join("");
   return `<svg class="boxes" viewBox="0 0 ${width} ${height}" style="max-width:${width}px">${TIP}${frameSvg(all)}${lines}${all.map(boxSvg).join("")}</svg>`;
 }
 
@@ -50,7 +52,7 @@ function place(box: Box): Placed {
   return { ...box, x, y: PADDING + 48 + (box.row - 1) * CELL.height, width: isPerson ? PERSON.width : BOX_WIDTH, height };
 }
 
-const centered = (x: number, y: number, text: string, className = ""): string => `<text class="${className}" x="${x}" y="${y}" text-anchor="middle">${escape(text)}</text>`;
+const centered = (x: number, y: number, text: string, className = "", attributes = ""): string => `<text ${attributes} class="${className}" x="${x}" y="${y}" text-anchor="middle">${escape(text)}</text>`;
 
 /** 中心どうしを結ぶ線が、箱のふちと交わる点 */
 function edgePoint(from: Placed, to: Placed): { x: number; y: number } {
@@ -60,13 +62,13 @@ function edgePoint(from: Placed, to: Placed): { x: number; y: number } {
 }
 
 /** 行きと帰りの2本があるときは、重ならないように横へずらす */
-function edgeSvg(from: Placed, to: Placed, label: string, paired: boolean): string {
+function edgeSvg(from: Placed, to: Placed, label: string, paired: boolean, path: TextPath): string {
   const [start, end] = [edgePoint(from, to), edgePoint(to, from)];
   const length = Math.hypot(end.x - start.x, end.y - start.y) || 1;
   const shift = paired ? PAIR_SHIFT : 0;
   const [sx, sy] = [(-(end.y - start.y) / length) * shift, ((end.x - start.x) / length) * shift];
   const isLevel = Math.abs(end.y - start.y) < 1;
-  const text = label ? centered((start.x + end.x) / 2 + sx * 3.2, (start.y + end.y) / 2 + sy + (isLevel ? -7 : 4), label, "edge-label") : "";
+  const text = label ? centered((start.x + end.x) / 2 + sx * 3.2, (start.y + end.y) / 2 + sy + (isLevel ? -7 : 4), label, "edge-label", editable(path, label)) : "";
   return `<line class="edge" marker-end="url(#tip)" x1="${start.x + sx}" y1="${start.y + sy}" x2="${end.x + sx}" y2="${end.y + sy}"/>${text}`;
 }
 

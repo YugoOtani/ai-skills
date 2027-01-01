@@ -37,6 +37,7 @@ function show(next, isForced = false) {
   page.innerHTML = html;
   document.querySelectorAll("details").forEach((details) => (details.open = opened.has(details.dataset.node)));
   placeBoxes(notes, comments, closedBoxes, openedBoxes);
+  placeEdits();
   markHere(here);
   page.scrollTop = pageTop;
   focusInput(input);
@@ -259,7 +260,7 @@ function inputOf(text, onInput, onSend, onCancel) {
 const inputNow = () => (document.activeElement?.dataset.input ? { name: document.activeElement.dataset.input, at: document.activeElement.selectionStart } : undefined);
 
 function focusInput(now) {
-  const input = now && page.querySelector(`[data-input="${now.name}"]`);
+  const input = now && [...page.querySelectorAll("[data-input]")].find((candidate) => candidate.dataset.input === now.name);
   if (!input) return;
   input.focus({ preventScroll: true });
   input.setSelectionRange(now.at, now.at);
@@ -290,6 +291,96 @@ function inlineCode(text) {
   });
 }
 
+/* ---- その場で書き換える ---- */
+/* 書きかけ。before は、保存のときにファイルの文と比べる */
+const edits = new Map();
+const HOSTS = "td,button,details,.canvas,.still,.boxes,.type";
+
+function startEdit(element) {
+  const id = JSON.stringify([shownKey, element.dataset.edit]);
+  const { edit: path, raw } = element.dataset;
+  if (!edits.has(id)) edits.set(id, { id, key: shownKey, path, before: raw, text: raw });
+  redraw();
+  focusInput({ name: id, at: edits.get(id).text.length });
+  document.activeElement.scrollIntoView({ block: "nearest" });
+}
+
+/* 右クリックのメニューから */
+function startClickedEdit() {
+  const element = clickedElement?.closest("[data-edit]");
+  if (element && page.contains(element)) startEdit(element);
+}
+
+function placeEdits() {
+  const editables = [...page.querySelectorAll("[data-edit]")];
+  const findPlace = ({ path, before }) => editables.find((element) => element.dataset.edit === path) ?? editables.find((element) => element.dataset.raw === before);
+  [...edits.values()].filter((edit) => edit.key === shownKey).forEach((edit) => putEdit(editBox(edit), findPlace(edit)));
+}
+
+/* ふつうの文は入力欄と入れ替える。押せる部品や図の中には置けないので、その下に出す */
+function putEdit(box, element) {
+  if (!element) return page.prepend(box);
+  const host = element.closest(HOSTS);
+  if (host?.matches("td")) element.after(box);
+  else if (host) return endOfBoxes(host).after(box);
+  else element.after(box);
+  element.hidden = true;
+}
+
+function editBox(edit) {
+  const box = document.createElement("div");
+  box.className = "edit";
+  const stop = () => {
+    edits.delete(edit.id);
+    redraw();
+  };
+  const input = inputOf(edit.text, (text) => (edit.text = text), () => saveEdit(edit), stop);
+  input.dataset.input = edit.id;
+  input.readOnly = Boolean(edit.isSaving);
+  input.setAttribute("aria-label", "書き換える");
+  if (edit.current !== undefined) box.append(paragraph("sub", "今のファイルの文"), paragraph("answer ai", edit.current));
+  if (edit.reason) box.append(paragraph("reason", edit.reason));
+  const row = document.createElement("div");
+  row.className = "row";
+  row.append(input, editButton("check", "保存", () => saveEdit(edit), edit.isSaving), editButton("close", edit.current === undefined ? "やめる" : "ファイルの文のままにする", stop, edit.isSaving));
+  box.append(row);
+  return box;
+}
+
+function editButton(icon, label, onPress, isDisabled) {
+  const button = iconButton(icon, label, onPress);
+  button.className = `edit-button ${icon}`;
+  button.disabled = Boolean(isDisabled);
+  return button;
+}
+
+function saveEdit(edit) {
+  if (edit.isSaving || !edit.text.trim()) return;
+  const isSame = edit.text.trim() === edit.before;
+  if (isSame) edits.delete(edit.id);
+  else Object.assign(edit, { isSaving: true, reason: undefined });
+  redraw();
+  if (!isSame) vscode.postMessage({ edit: { paths: [JSON.parse(edit.path)], before: edit.before, after: edit.text }, id: edit.id });
+}
+
+/* ほかで変わっていたら、次の保存ではその文と比べる */
+function finishEdit(id, outcome) {
+  const edit = edits.get(id);
+  if (!edit) return;
+  edit.isSaving = false;
+  if (outcome.kind === "保存した") edits.delete(id);
+  else if (outcome.kind === "違う") Object.assign(edit, { current: outcome.current, before: outcome.current });
+  else edit.reason = outcome.reason;
+  redraw();
+}
+
+/* 文をなぞって選んだときと、押すと別の動きをするものでは、入力欄を開かない */
+function editableAt(target) {
+  const isSelecting = getSelection().toString().trim() !== "";
+  const element = target.closest("[data-edit]");
+  return element && !isSelecting && !(element instanceof SVGElement) && !target.closest(`${TARGETS},summary,.note`) ? element : undefined;
+}
+
 /* ---- 押す ---- */
 const TARGETS = "[data-create],[data-request],[data-fix],[data-go],[data-place],[data-step],[data-code],[data-choice],[data-module]";
 
@@ -315,7 +406,9 @@ document.addEventListener("click", (event) => {
   const mark = event.target.closest(".note-mark");
   if (mark) return mark.toggleNote();
   const target = event.target.closest(TARGETS);
-  if (target && !target.closest(".still")) press(target);
+  if (target && !target.closest(".still")) return press(target);
+  const element = editableAt(event.target);
+  if (element) startEdit(element);
 });
 document.addEventListener("keydown", (event) => {
   const mark = event.target.closest?.(".note-mark");
@@ -381,6 +474,8 @@ document.addEventListener("scroll", () => (tip.hidden = true), true);
 
 window.addEventListener("message", (event) => {
   if (event.data.compose) compose();
+  else if (event.data.startEdit) startClickedEdit();
+  else if (event.data.edited) finishEdit(event.data.edited, event.data.outcome);
   else if (event.data.key === undefined) markHere(event.data.here);
   else show(event.data);
 });

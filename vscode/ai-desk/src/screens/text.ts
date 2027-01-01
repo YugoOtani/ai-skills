@@ -1,4 +1,5 @@
-/** 文をHTMLにする。用語の点線と、変わった文の縦線を付ける。VS Codeには触らない */
+/** 文をHTMLにする。用語の点線、変わった文の縦線、書き換えるための道順を付ける。VS Codeには触らない */
+import { TextPath } from "../textPath";
 
 export type Glossary = Map<string, string>;
 
@@ -8,6 +9,11 @@ const CODE_NAMES = "コードに出る名前";
 
 export const escape = (text: unknown): string =>
   String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/** 書き換えられる文の印。data-raw は、用語の印なども入った元の文 */
+export const editable = (path: TextPath, text: string): string =>
+  `data-edit="${escape(JSON.stringify(path))}" data-raw="${escape(text)}" data-vscode-context="${escape(EDITABLE)}"`;
+const EDITABLE = JSON.stringify({ aiDeskEditable: true });
 
 const plain = (text: string): string => text.replace(/`/g, "");
 const quote = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -36,9 +42,9 @@ export class Writer {
   private readonly known: Set<string> | undefined;
   private readonly domainPattern: RegExp;
 
-  /** before は前に見た中身。初めて見る画面なら渡さない */
-  constructor(private readonly terms: Terms, before?: unknown) {
-    this.known = before === undefined ? undefined : new Set(stringsIn(before));
+  /** before は前に見た中身。初めて見る画面なら渡さない。ownTexts は本人が書き換えた文 */
+  constructor(private readonly terms: Terms, before?: unknown, ownTexts: string[] = []) {
+    this.known = before === undefined ? undefined : new Set([...stringsIn(before), ...ownTexts]);
     const longestFirst = [...terms.domain].sort((a, b) => b.length - a.length);
     this.domainPattern = longestFirst.length ? new RegExp(`(${longestFirst.map(quote).join("|")})`) : NEVER;
   }
@@ -47,8 +53,9 @@ export class Writer {
     return text.split(TOKEN).map((part) => this.part(part)).join("");
   }
 
-  block(text: string, className = ""): string {
-    return `<p class="${[className, this.changedClass(text)].join(" ").trim()}">${this.inline(text)}</p>`;
+  /** path を渡すと、書き換えられる文になる */
+  block(text: string, className = "", path?: TextPath): string {
+    return `<p class="${[className, this.changedClass(text)].join(" ").trim()}" ${path ? editable(path, text) : ""}>${this.inline(text)}</p>`;
   }
 
   isChanged(text: string): boolean {

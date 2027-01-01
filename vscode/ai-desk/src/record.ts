@@ -17,11 +17,15 @@ export function readJson(file: string): any {
   return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : undefined;
 }
 
+const jsonText = (data: unknown): string => `${JSON.stringify(data, null, INDENT)}\n`;
+
+export const writeJson = (file: string, data: unknown): void => writeText(file, jsonText(data));
+
 /** 書きかけを読まれないように、できてから置き換える */
-export function writeJson(file: string, data: unknown): void {
+export function writeText(file: string, text: string): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const draft = `${file}.tmp`;
-  fs.writeFileSync(draft, `${JSON.stringify(data, null, INDENT)}\n`);
+  fs.writeFileSync(draft, text);
   fs.renameSync(draft, file);
 }
 
@@ -37,7 +41,7 @@ export class SeenRecord {
   markSeen(feature: string, screen: string, content: Content): void {
     const data = this.read();
     data.見た中身[feature] = { ...data.見た中身[feature], [screen]: content };
-    writeJson(this.file, data);
+    this.save(data);
   }
 
   /** 1つだけを見たことにする。もうない名前は捨てる */
@@ -49,18 +53,25 @@ export class SeenRecord {
 
   markPageSeen(page: string, content: Content): void {
     const data = this.read();
-    writeJson(this.file, { ...data, 見た解説: { ...data.見た解説, [page]: content } });
+    this.save({ ...data, 見た解説: { ...data.見た解説, [page]: content } });
   }
 
   markRepliesSeen(name: string, comments: Comment[]): void {
     const data = this.read();
-    writeJson(this.file, { ...data, 見た返事: { ...data.見た返事, [name]: { ...data.見た返事[name], ...seenOf(comments) } } });
+    this.save({ ...data, 見た返事: { ...data.見た返事, [name]: { ...data.見た返事[name], ...seenOf(comments) } } });
   }
 
   setArchived(feature: string, archived: boolean): void {
     const data = this.read();
     const others = data.片付けた機能.filter((name) => name !== feature);
-    writeJson(this.file, { ...data, 片付けた機能: archived ? [...others, feature] : others });
+    this.save({ ...data, 片付けた機能: archived ? [...others, feature] : others });
+  }
+
+  /** 書くと監視に届き、読み直しでまた呼ばれる。中身が同じなら書かずに、そこで止める */
+  private save(data: RecordData): void {
+    const text = jsonText(data);
+    const isSame = fs.existsSync(this.file) && fs.readFileSync(this.file, "utf8") === text;
+    if (!isSame) writeText(this.file, text);
   }
 
   /** 読めない記録は、名前を変えて残し、空から始める */

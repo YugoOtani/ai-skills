@@ -168,6 +168,27 @@
         "title": "このコメントを消す",
         "category": "ai-desk",
         "icon": "$(trash)"
+      },
+      {
+        "command": "aiDesk.edit",
+        "title": "書き換える",
+        "category": "ai-desk"
+      },
+      {
+        "command": "aiDesk.editWhy",
+        "title": "書き換える",
+        "category": "ai-desk",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "aiDesk.saveWhy",
+        "title": "保存",
+        "category": "ai-desk"
+      },
+      {
+        "command": "aiDesk.cancelWhy",
+        "title": "やめる",
+        "category": "ai-desk"
       }
     ],
     "menus": {
@@ -235,6 +256,22 @@
         {
           "command": "aiDesk.dropComment",
           "when": "false"
+        },
+        {
+          "command": "aiDesk.edit",
+          "when": "false"
+        },
+        {
+          "command": "aiDesk.editWhy",
+          "when": "false"
+        },
+        {
+          "command": "aiDesk.saveWhy",
+          "when": "false"
+        },
+        {
+          "command": "aiDesk.cancelWhy",
+          "when": "false"
         }
       ],
       "view/title": [
@@ -299,8 +336,13 @@
         },
         {
           "command": "aiDesk.comment",
-          "group": "2_comment",
+          "group": "2_comment@2",
           "when": "webviewId == 'aiDesk.screen' && webviewSection == 'screen'"
+        },
+        {
+          "command": "aiDesk.edit",
+          "group": "2_comment@1",
+          "when": "webviewId == 'aiDesk.screen' && webviewSection == 'screen' && aiDeskEditable"
         }
       ],
       "editor/context": [
@@ -347,6 +389,11 @@
           "command": "aiDesk.removeNote",
           "group": "inline",
           "when": "commentController == ai-desk && comment == note"
+        },
+        {
+          "command": "aiDesk.editWhy",
+          "group": "inline",
+          "when": "commentController == ai-desk && comment == why"
         }
       ],
       "comments/commentThread/context": [
@@ -366,6 +413,18 @@
           "command": "aiDesk.dropComment",
           "group": "navigation",
           "when": "commentController == ai-desk && commentThread == asked"
+        }
+      ],
+      "comments/comment/context": [
+        {
+          "command": "aiDesk.saveWhy",
+          "group": "inline@1",
+          "when": "commentController == ai-desk && comment == why"
+        },
+        {
+          "command": "aiDesk.cancelWhy",
+          "group": "inline@2",
+          "when": "commentController == ai-desk && comment == why"
         }
       ]
     },

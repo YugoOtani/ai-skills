@@ -11,6 +11,8 @@ import { flowHtml, fragileHtml, knowledgeHtml, specHtml, testsHtml } from "../sr
 import { planHtml } from "../src/screens/planScreen";
 import { PAGES } from "../src/screens/repository";
 import { termsOf, Writer } from "../src/screens/text";
+import { remarksOf } from "../src/remarks";
+import { findSpot, itemAt, TextPath } from "../src/textPath";
 
 const SKILLS = path.resolve(__dirname, "../../../../plugins/my-skills/skills");
 const example = (file: string) => readJson(path.join(SKILLS, file));
@@ -54,7 +56,7 @@ test("付属の見本の画面が、全部組み立てられる", () => {
     testsHtml(spec, writerOf()),
     knowledgeHtml(tasks.前提知識, writerOf()),
     fragileHtml(tasks.壊しやすいところ, writerOf()),
-    ...tasks.既存の処理.map((scene: any) => flowHtml(scene, 0, writerOf())),
+    ...tasks.既存の処理.map((scene: any) => flowHtml(scene, 0, [], writerOf())),
     ...ONBOARDING_PAGES.map((page) => PAGES[page](pages, writerOf())),
     PAGES.UML({ ...pages, UML: example("onboarding/examples/other-uml.json").UMLの例 }, writerOf()),
   ];
@@ -72,6 +74,33 @@ test("計画の場面は、選んだ矢印に関わる断片だけを並べる",
   reader.selectPlace(2);
   assert.match(planHtml(view, reader, writerOf()), /計画では変わりません/);
 });
+
+const ENTITIES: Record<string, string> = { "&quot;": '"', "&lt;": "<", "&gt;": ">", "&amp;": "&" };
+const unescape = (text: string) => text.replace(/&(quot|lt|gt|amp);/g, (entity) => ENTITIES[entity]);
+const editsIn = (html: string) => [...html.matchAll(/data-edit="([^"]*)" data-raw="([^"]*)"/g)].map(([, path, raw]) => ({ path: JSON.parse(unescape(path)) as TextPath, raw: unescape(raw) }));
+
+test("書き換えられる文の道順は、どれもJSONの同じ文を指す", () => {
+  const [spec, tasks, pages] = [example("taskify/examples/spec.json"), example("taskify/examples/tasks.json"), example("onboarding/examples/placeholder.json")];
+  const flows = tasks.既存の処理.map((scene: any, index: number) => flowHtml(scene, 0, ["既存の処理", itemAt(index, scene, "場面")], writerOf()));
+  const htmls: [any, string[]][] = [
+    [spec, [specHtml(spec, writerOf()), testsHtml(spec, writerOf())]],
+    [tasks, [knowledgeHtml(tasks.前提知識, writerOf()), fragileHtml(tasks.壊しやすいところ, writerOf()), ...flows]],
+    [pages, ONBOARDING_PAGES.map((page) => PAGES[page](pages, writerOf()))],
+  ];
+  const wrong = htmls.flatMap(([data, screens]) => screens.flatMap((html) => {
+    const edits = editsIn(html);
+    assert.ok(edits.length > 0, html.slice(0, 200));
+    return edits.filter(({ path, raw }) => !isAt(data, path, raw));
+  }));
+  assert.deepEqual(wrong, []);
+  const origins = remarksOf(tasks).flatMap(({ origin }) => origin?.paths.map((path) => ({ path, raw: origin.raw })) ?? []);
+  assert.ok(origins.length > 0 && origins.every(({ path, raw }) => isAt(tasks, path, raw)));
+});
+
+function isAt(data: unknown, path: TextPath, raw: string): boolean {
+  const spot = findSpot(data, path, raw);
+  return spot !== undefined && spot.isExpected && spot.holder[spot.key] === raw;
+}
 
 test("理由だけが変わっても、仕様は未読にならない", () => {
   const { contentOf } = SCREENS.find((screen) => screen.name === "仕様")!;

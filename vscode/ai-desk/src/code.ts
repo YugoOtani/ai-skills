@@ -4,6 +4,7 @@ import { readCommitted } from "./baseText";
 import { CodeNotes, StepWhy } from "./notes";
 import { ChangedFile, Place as PlanPlace, PlanView, Statement, Step } from "./plan";
 import { Place } from "./screens";
+import { itemAt } from "./textPath";
 import { baseOf, committedUri, PLAN_SCHEME } from "./uris";
 
 export const OPEN_SOURCE = "aiDesk.openSource";
@@ -14,6 +15,8 @@ const SOURCE_PLACE = /^(.+?):(\d+)-(\d+)$/;
 export class CodePane implements vscode.Disposable {
   private readonly highlight = vscode.window.createTextEditorDecorationType({ isWholeLine: true, backgroundColor: new vscode.ThemeColor("editor.rangeHighlightBackground") });
   private readonly registrations: vscode.Disposable[];
+  /** 差分を開いている断片 */
+  private opened: { work: string; key: string; file: string } | undefined;
 
   constructor(private readonly root: string, private readonly notes: CodeNotes) {
     const provider = { provideTextDocumentContent: (uri: vscode.Uri) => readCommitted(baseOf(uri)) };
@@ -31,10 +34,20 @@ export class CodePane implements vscode.Disposable {
   async openStep(view: PlanView, step: Step, fileName: string): Promise<void> {
     const file = step.ファイル.find((changed) => changed.ファイル === fileName) ?? step.ファイル[0];
     const before = committedUri({ work: view.作業場所, revision: `${step.コミット}^`, file: file.ファイル });
-    const after = committedUri({ work: view.作業場所, revision: step.コミット, file: file.ファイル });
+    const after = afterUri(view, step, file);
+    this.opened = { work: view.作業場所, key: step.印, file: file.ファイル };
     const title = `${step.番号}. ${step.変更内容}`;
     this.notes.showStep(after, step.印, whysOf(view, step, file));
     await vscode.commands.executeCommand("vscode.diff", before, after, title, openOptions(firstChange(file)));
+  }
+
+  /** 計画が読み直されたら、開いている差分のwhyも新しくする */
+  refreshWhys(view: PlanView | undefined): void {
+    const { opened } = this;
+    if (!opened || view?.作業場所 !== opened.work) return;
+    const step = view.手順.find((candidate) => candidate.印 === opened.key);
+    const file = step?.ファイル.find((changed) => changed.ファイル === opened.file);
+    if (step && file) this.notes.showStep(afterUri(view, step, file), step.印, whysOf(view, step, file));
   }
 
   /** 計画で変わらない場所は、リポジトリの今のコードを見せる */
@@ -71,6 +84,8 @@ export class CodePane implements vscode.Disposable {
   }
 }
 
+const afterUri = (view: PlanView, step: Step, file: ChangedFile): vscode.Uri => committedUri({ work: view.作業場所, revision: step.コミット, file: file.ファイル });
+
 function openOptions(line: number): vscode.TextDocumentShowOptions {
   return { viewColumn: vscode.ViewColumn.Two, preview: true, preserveFocus: true, selection: new vscode.Range(line, 0, line, 0) };
 }
@@ -84,7 +99,11 @@ function firstChange(file: ChangedFile): number {
 }
 
 const whysOf = (view: PlanView, step: Step, file: ChangedFile): StepWhy[] =>
-  step.文.filter((statement) => statement.ファイル === file.ファイル).map((statement) => ({ start: statement.行[0], end: statement.行[1], body: whyText(statement, view) }));
+  step.文.flatMap((statement, index) => {
+    if (statement.ファイル !== file.ファイル) return [];
+    const path = ["手順", itemAt(view.手順.indexOf(step), step, "変更内容"), "文", itemAt(index, statement, "文"), "なぜ"];
+    return [{ start: statement.行[0], end: statement.行[1], body: whyText(statement, view), origin: { raw: statement.なぜ, paths: [path] } }];
+  });
 
 function whyText(statement: Statement, view: PlanView): vscode.MarkdownString {
   const text = new vscode.MarkdownString(statement.なぜ);

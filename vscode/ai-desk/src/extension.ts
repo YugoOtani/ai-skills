@@ -5,6 +5,7 @@ import * as vscode from "vscode";
 import { CodePane } from "./code";
 import { addComment, appendComment, closeComment, Comment, dropComment, isNewReply, isOnCode, isOpen, PLAN_CODE } from "./comments";
 import { Display } from "./display";
+import { EditTarget, Outcome, saveEdit } from "./edit";
 import { excludeAiFolder } from "./exclude";
 import { removeNote } from "./keptNotes";
 import { Lines } from "./lines";
@@ -14,6 +15,7 @@ import { askText, codePlace, commentText, createText, fixText, QUESTIONS, remake
 import { requestTarget } from "./requestFile";
 import { hasUnread } from "./status";
 import { Change, Store } from "./store";
+import { TextChange } from "./textPath";
 import { typeInTerminal } from "./terminal";
 import { fileOf, PLAN_SCHEME } from "./uris";
 import { Node, RepositoryTree, ScreenTree, statusDecorations } from "./tree";
@@ -55,6 +57,7 @@ class Desk implements vscode.Disposable {
   private readonly notes: CodeNotes;
   private readonly code: CodePane;
   private readonly disposables: vscode.Disposable[];
+  private saving: Promise<unknown> = Promise.resolve();
   private pending: Change[] = [];
   private reloadTimer: NodeJS.Timeout | undefined;
 
@@ -74,6 +77,7 @@ class Desk implements vscode.Disposable {
       onAppend: (number, body) => this.change((file) => appendComment(file, number, body)),
       onClose: (number) => this.change((file) => closeComment(file, number)),
       onDrop: (number) => this.change((file) => dropComment(file, number)),
+      onEdit: (source, change) => this.edit({ source, feature: this.screens.feature }, change),
     });
     this.code = new CodePane(root, this.notes);
     this.display = new Display(this.store, this.code, lines, vscode.Uri.joinPath(extension, "media"), {
@@ -85,6 +89,7 @@ class Desk implements vscode.Disposable {
       onFix: (target) => this.type(fixText(this.prefix, target)),
       onNotesChanged: () => this.refreshRecords(),
       onFocus: () => this.showNotes(),
+      onEdit: (target, change) => this.edit(target, change),
     });
     const choose = () => reportErrors(async () => this.choose());
     this.disposables = [
@@ -103,6 +108,7 @@ class Desk implements vscode.Disposable {
       vscode.commands.registerCommand("aiDesk.remake", (node: Node) => this.remake(node)),
       ...Object.entries(QUESTIONS).map(([name, question]) => vscode.commands.registerCommand(`aiDesk.ask.${name}`, () => this.ask(question))),
       vscode.commands.registerCommand("aiDesk.comment", () => this.compose()),
+      vscode.commands.registerCommand("aiDesk.edit", () => this.display.edit()),
       vscode.commands.registerCommand("aiDesk.sendComments", () => this.type(commentText(this.prefix, this.screens.feature!))),
       vscode.commands.registerCommand("aiDesk.sendPageComments", () => this.type(commentText(this.prefix, REPOSITORY))),
       vscode.commands.registerCommand("aiDesk.openCodeReply", () => reportErrors(() => this.openCodeReply())),
@@ -137,6 +143,21 @@ class Desk implements vscode.Disposable {
   private async open(node: Node): Promise<void> {
     const child = node.kind === "項目" ? node.child.name : undefined;
     await this.display.open({ kind: "成果物", feature: this.screens.feature!, screen: node.row.screen.name, child });
+  }
+
+  /** 一度に1つずつ保存する。続けて保存したとき、先の書き換えを消さないように */
+  private edit(target: EditTarget, change: TextChange): Promise<Outcome> {
+    const saving = this.saving.then(() => this.saveAndReload(target, change));
+    this.saving = saving.catch(() => undefined);
+    return saving;
+  }
+
+  private async saveAndReload(target: EditTarget, change: TextChange): Promise<Outcome> {
+    const outcome = await saveEdit(this.store, target, change);
+    if (outcome.kind !== "保存した") return outcome;
+    await this.store.reload(target.feature);
+    this.refreshRecords();
+    return outcome;
   }
 
   // ---- コメントと残した質問 ----
@@ -223,7 +244,9 @@ class Desk implements vscode.Disposable {
 
   private showNotes(): void {
     const { feature } = this.screens;
-    const tasks = feature === undefined ? undefined : this.store.feature(feature)?.sources.タスク.data;
+    const sources = feature === undefined ? undefined : this.store.feature(feature)?.sources;
+    const tasks = sources?.タスク.data;
+    this.code.refreshWhys(sources?.計画.data);
     this.notes.show(feature === undefined ? undefined : { feature, tasks, notes: this.store.notesOf(feature), comments: this.store.commentsOf(feature), focus: this.display.focusIn(feature) });
   }
 

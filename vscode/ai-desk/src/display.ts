@@ -4,6 +4,7 @@ import { ArrowPlace, arrowsAt, Cursor } from "./arrows";
 import { saveChoice } from "./choices";
 import { addComment, appendComment, closeComment, Comment, CommentPlace, commentsOn, dropComment } from "./comments";
 import { CodePane } from "./code";
+import { EditTarget, Outcome } from "./edit";
 import { KeptNote, notesOn, PlacedNote, removeNote } from "./keptNotes";
 import { Lines } from "./lines";
 import { PlanView } from "./plan";
@@ -17,6 +18,7 @@ import { PAGES, SOURCE_PAGE } from "./screens/repository";
 import { termsOf, Writer } from "./screens/text";
 import { contentOf } from "./status";
 import { Source, Store } from "./store";
+import { itemAt, TextChange } from "./textPath";
 
 export type Shown = { kind: "成果物"; feature: string; screen: string; child?: string } | { kind: "解説"; page: string } | { kind: "依頼" };
 
@@ -30,6 +32,8 @@ interface Handlers {
   /** コメントか、残した質問が変わった */
   onNotesChanged(): void;
   onFocus(): void;
+  /** 書き換えを保存して、読み直す */
+  onEdit(target: EditTarget, change: TextChange): Promise<Outcome>;
 }
 
 const JOINT = " の";
@@ -38,7 +42,7 @@ const MISSING: Source = { exists: false, problems: [] };
 const FIRST_PAGE = Object.keys(PAGES)[0];
 const GROUP_LABELS: Record<string, string> = { 図にない変更: "そのほか" };
 
-type ContentPress = Exclude<Press, { target: unknown } | { create: unknown } | { request: unknown } | { fix: unknown } | { go: unknown } | { remove: unknown } | { add: unknown } | { append: unknown } | { close: unknown } | { drop: unknown }>;
+type ContentPress = Exclude<Press, { target: unknown } | { create: unknown } | { request: unknown } | { fix: unknown } | { go: unknown } | { remove: unknown } | { add: unknown } | { append: unknown } | { close: unknown } | { drop: unknown } | { edit: unknown }>;
 
 type CommentPress = Extract<Press, { add: unknown } | { append: unknown } | { close: unknown } | { drop: unknown }>;
 
@@ -49,6 +53,8 @@ export class Display implements vscode.Disposable {
   private focused: Shown | undefined;
   /** この画面を開く前に見ていた中身。変わった文は、これと比べる */
   private before: Content | undefined;
+  /** この画面を開いている間に、本人が書き換えた文。変わった文とみなさない */
+  private ownTexts: string[] = [];
   /** 既存の処理で選んでいる矢印 */
   private arrow = 0;
   /** 足りないものがあるのに「作る」を押したか */
@@ -85,11 +91,17 @@ export class Display implements vscode.Disposable {
     if (this.shown && this.shown.kind !== "依頼") this.panel.compose();
   }
 
+  /** 右クリックした文を書き換える */
+  edit(): void {
+    this.panel.edit();
+  }
+
   async open(shown: Shown, node?: string): Promise<void> {
     this.focus(shown);
     if (shown.kind === "成果物" && shown.screen === RELATED && shown.child !== undefined) return this.openRelated(shown, shown.child);
     this.shown = shown;
     this.before = this.seenContent(shown) ?? this.content(shown);
+    this.ownTexts = [];
     this.arrow = 0;
     this.plan = undefined;
     this.isLackShown = false;
@@ -193,9 +205,9 @@ export class Display implements vscode.Disposable {
   }
 
   private body(shown: Exclude<Shown, { kind: "依頼" }>, data: any): string {
-    const writer = new Writer(termsOf(this.store.onboarding.data), this.before);
+    const writer = new Writer(termsOf(this.store.onboarding.data), this.before, this.ownTexts);
     if (shown.kind === "解説") return PAGES[shown.page](data, writer);
-    if (shown.screen === FLOW) return flowHtml(this.scene(shown, data), this.arrow, writer);
+    if (shown.screen === FLOW) return this.flow(shown, data, writer);
     if (shown.screen === PLAN) return planHtml(data, this.readerOf(data, shown.child!), writer);
     const renderers: Record<string, () => string> = {
       [SPEC]: () => specHtml(data, writer),
@@ -204,6 +216,11 @@ export class Display implements vscode.Disposable {
       [FRAGILE]: () => fragileHtml(data.壊しやすいところ, writer),
     };
     return renderers[shown.screen]();
+  }
+
+  private flow(shown: Shown & { kind: "成果物" }, tasks: any, writer: Writer): string {
+    const scene = this.scene(shown, tasks);
+    return flowHtml(scene, this.arrow, [FLOW, itemAt(tasks.既存の処理.indexOf(scene), scene, "場面")], writer);
   }
 
   private lacks(shown: Shown): Lack[] {
@@ -260,6 +277,7 @@ export class Display implements vscode.Disposable {
     else if ("fix" in press) this.handlers.onFix(targetOf(shown));
     else if ("go" in press) await this.go(shown, press.go);
     else if ("remove" in press) this.removeNote(shown, press.remove);
+    else if ("edit" in press) await this.saveEdit(shown, press.edit, press.id);
     else if ("add" in press || "append" in press || "close" in press || "drop" in press) this.changeComment(shown, press);
     else await this.pressContent(shown, press);
   }
@@ -286,6 +304,15 @@ export class Display implements vscode.Disposable {
     else if ("close" in press) closeComment(file, press.close);
     else dropComment(file, press.drop);
     this.handlers.onNotesChanged();
+  }
+
+  /** 保存の途中で失敗しても、入力欄が待ったままにならないようにする */
+  private async saveEdit(shown: Shown, change: TextChange, id: string): Promise<void> {
+    if (shown.kind === "依頼") return;
+    this.ownTexts.push(change.after.trim());
+    const target: EditTarget = shown.kind === "解説" ? { source: "解説", screen: shown.page } : { source: screenOf(shown.screen).source, feature: shown.feature, screen: shown.screen };
+    const outcome = await this.handlers.onEdit(target, change).catch((error): Outcome => ({ kind: "断った", reason: String(error?.message ?? error) }));
+    this.panel.answerEdit(id, outcome);
   }
 
   private removeNote(shown: Shown, note: KeptNote): void {

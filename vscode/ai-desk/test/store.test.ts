@@ -157,3 +157,25 @@ test(".ai/ を1回だけ除外に足し、すでに無視されていれば足�
   const lines = fs.readFileSync(path.join(store.root, ".git/info/exclude"), "utf8").split("\n");
   assert.equal(lines.filter((line) => line === ".ai/").length, 1);
 });
+
+test("見た中身が同じなら、記録を書き直さない", async (t) => {
+  const { store, ai } = sample(t);
+  await store.loadAll();
+  const scenes = Object.fromEntries(store.feature(FEATURE)!.sources.タスク.data.既存の処理.map((scene: any) => [scene.場面, scene]));
+  const comment: any = { 番号: 1, 場所: { 画面: "仕様" }, やりとり: [{ だれ: "本人", 文: "a" }, { だれ: "AI", 文: "b" }], 状態: "未対応" };
+  const markAll = (page: object) => {
+    store.record.markSeen(FEATURE, "仕様", store.feature(FEATURE)!.sources.仕様.data);
+    Object.keys(scenes).forEach((scene) => store.record.markChildSeen(FEATURE, "既存の処理", scene, scenes));
+    store.record.markPageSeen("UML", page as any);
+    store.record.markRepliesSeen(FEATURE, [comment]);
+  };
+  const file = ai("ui/state.json");
+  const isWrittenBy = (action: () => void) => {
+    fs.utimesSync(file, 0, 0);
+    action();
+    return fs.statSync(file).mtimeMs !== 0;
+  };
+  markAll({ x: 1 });
+  assert.equal(isWrittenBy(() => markAll({ x: 1 })), false);
+  assert.equal(isWrittenBy(() => markAll({ x: 2 })), true);
+});

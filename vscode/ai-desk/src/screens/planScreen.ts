@@ -1,8 +1,9 @@
 /** 計画の画面。図か型を上に、選んだ場所に関わる断片を下に並べる */
 import { PlanView, Step, TypePlace } from "../plan";
 import { Reader, TYPES } from "../reader";
+import { itemAt } from "../textPath";
 import { sequenceSvg } from "./sequence";
-import { escape, Writer } from "./text";
+import { editable, escape, Writer } from "./text";
 
 const currentIf = (condition: boolean): string => (condition ? 'aria-current="true"' : "");
 
@@ -14,12 +15,13 @@ export function planHtml(view: PlanView, reader: Reader, writer: Writer): string
 
 function canvasHtml(view: PlanView, reader: Reader, writer: Writer): string {
   if (reader.tab === TYPES) return view.型.map((item, index) => typeHtml(item, index, reader, writer)).join("");
-  const scene = view.場面.find((candidate) => candidate.場面 === reader.tab);
-  return scene ? sequenceSvg(scene, reader.placeIndex, writer) : "";
+  const order = view.場面.findIndex((candidate) => candidate.場面 === reader.tab);
+  const scene = view.場面[order];
+  return scene ? sequenceSvg(scene, reader.placeIndex, writer, (call, index) => ["場面", itemAt(order, scene, "場面"), "手順", itemAt(index, call, "先頭"), "すること"]) : "";
 }
 
 function typeHtml(item: TypePlace, index: number, reader: Reader, writer: Writer): string {
-  return `<div class="type" data-place="${index}" tabindex="0" role="button" ${currentIf(index === reader.placeIndex)}><b class="mono">${escape(item.名前)}</b>${writer.block(item.説明)}<pre>${escape(item.コード.join("\n"))}</pre></div>`;
+  return `<div class="type" ${editable(["型", itemAt(index, item, "名前"), "説明"], item.説明)} data-place="${index}" tabindex="0" role="button" ${currentIf(index === reader.placeIndex)}><b class="mono">${escape(item.名前)}</b>${writer.block(item.説明)}<pre>${escape(item.コード.join("\n"))}</pre></div>`;
 }
 
 function stepHtml(step: Step, reader: Reader, writer: Writer): string {
