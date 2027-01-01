@@ -22,6 +22,8 @@ export interface Step {
   変更内容: string;
   仕様: string[];
   前提: string[];
+  /** この断片が書き換える行やファイルを作る断片の、変更内容。古いスキルの review.py は出さない */
+  先に当てる?: string[];
   文: Statement[];
   ファイル: ChangedFile[];
   印: string;

@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import { addComment, Comment, readComments } from "../src/comments";
-import { cancelRejection, commentsInPlan, decisionOf, rejectStep } from "../src/decisions";
+import { basesOf, cancelRejection, commentsInPlan, decisionOf, rejectStep } from "../src/decisions";
 import { LineMap } from "../src/lineMap";
 import { PlanView, Step } from "../src/plan";
 
@@ -40,6 +40,14 @@ test("不採用は、理由が空でもコメントとして残り、取り消�
   assert.equal(decisionOf(first, { ...view, 採用: [KEYS[0]] }, comments), "採用");
   cancelRejection(file, first, comments);
   assert.deepEqual([first, second].map((one) => decisionOf(one, view, readComments(file))), ["未決", "不採用"]);
+});
+
+test("土台の断片は、土台の土台までたどり、採用済みと前提だけのものを除く", () => {
+  const [a, b, c, d] = ["a", "b", "c", "d"].map((key, index) => step(index + 1, key));
+  const steps = [{ ...c, 先に当てる: ["変更2"], 前提: ["変更2", "変更4"] }, a, { ...b, 先に当てる: ["変更1"] }, d];
+  const keysOf = (...採用: string[]) => basesOf(steps[0], { ...viewOf(...steps), 採用 }).map((base) => base.印);
+  assert.deepEqual([keysOf(), keysOf("a"), keysOf("a", "b")], [["a", "b"], ["b"], []]);
+  assert.deepEqual(basesOf(d, viewOf(...steps)), []);
 });
 
 test("返事のあとに取り消すと、消さずに閉じる", (t) => {

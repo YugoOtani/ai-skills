@@ -75,6 +75,17 @@ test("計画の場面は、選んだ矢印に関わる断片だけを並べる",
   assert.match(planHtml(view, reader, writerOf(), () => "未決"), /計画では変わりません/);
 });
 
+test("計画の画面は、型のコードを出さず、どの断片にも採否の印を付ける", () => {
+  const step = (番号: number) => ({ 番号, まとまり: "型", 変更内容: `変更${番号}`, 印: `k${番号}`, コミット: "", 仕様: [], 前提: [], 文: [], ファイル: [{ ファイル: "a", 行: [] }] });
+  const type = { 名前: "Point", 説明: "点数", ファイル: "a", 先頭: "", 開始: 1, コード: ["class Point"], 関係する手順: [1, 2, 3] };
+  const view = { 機能: "", 作業場所: "", リポジトリ: "", 手順: [step(1), step(2), step(3)], 型: [type], 場面: [], 仕様: {}, 図の問題: [], 採用: [] };
+  const reader = new Reader(view);
+  reader.selectTab("型");
+  const html = planHtml(view, reader, writerOf(), ({ 番号 }) => (["未決", "採用", "不採用"] as const)[番号 - 1]);
+  assert.ok(html.includes("点数") && !html.includes("class Point"));
+  assert.deepEqual([...html.matchAll(/aria-label="([^"]*)"/g)].map(([, label]) => label), ["未決", "採用", "不採用"]);
+});
+
 const ENTITIES: Record<string, string> = { "&quot;": '"', "&lt;": "<", "&gt;": ">", "&amp;": "&" };
 const unescape = (text: string) => text.replace(/&(quot|lt|gt|amp);/g, (entity) => ENTITIES[entity]);
 const editsIn = (html: string) => [...html.matchAll(/data-edit="([^"]*)" data-raw="([^"]*)"/g)].map(([, path, raw]) => ({ path: JSON.parse(unescape(path)) as TextPath, raw: unescape(raw) }));

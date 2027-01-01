@@ -115,8 +115,8 @@ export class Store {
   }
 
   /** 断片をリポジトリに当てるか、外す。できなければ、理由を投げる */
-  async moveStep(operation: "adopt" | "withdraw", feature: string, key: string): Promise<void> {
-    await this.runSkill("plan-impl/scripts/review.py", [operation, this.newestPlan(feature)!, key]);
+  async moveSteps(operation: "adopt" | "withdraw", feature: string, keys: string[]): Promise<void> {
+    await this.runSkill("plan-impl/scripts/review.py", [operation, this.newestPlan(feature)!, ...keys]);
   }
 
   /** 控えとコメントを読み直す */

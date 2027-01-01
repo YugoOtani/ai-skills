@@ -16,6 +16,18 @@ export function decisionOf(step: Step, view: PlanView, comments: Comment[]): Dec
   return rejectionsOf(step, comments).length ? REJECTED : "未決";
 }
 
+/** まだ採用していない、土台の断片。土台の土台も含め、読む順に並べる */
+export function basesOf(step: Step, view: PlanView): Step[] {
+  const found = new Set<Step>();
+  const collect = (upper: Step): void =>
+    view.手順.filter((base) => upper.先に当てる?.includes(base.変更内容) && !view.採用.includes(base.印) && !found.has(base)).forEach((base) => {
+      found.add(base);
+      collect(base);
+    });
+  collect(step);
+  return view.手順.filter((candidate) => found.has(candidate));
+}
+
 /** 直した断片は印が変わるので、不採用ではなくなる */
 const rejectionsOf = (step: Step, comments: Comment[]): Comment[] => comments.filter(({ 場所 }) => 場所.画面 === PLAN && 場所.キー === step.印);
 

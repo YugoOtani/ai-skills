@@ -187,6 +187,10 @@ class ReviewPlan(InTemporaryFolder):
     def test_view_has_the_agreed_items(self):
         self.assertEqual(set(self.view()), {"機能", "作業場所", "リポジトリ", "手順", "型", "場面", "仕様", "図の問題", "採用"})
 
+    def test_view_tells_what_to_apply_first(self):
+        needed = {step["変更内容"]: step["先に当てる"] for step in self.view()["手順"]}
+        self.assertEqual([needed[title] for title in self.TITLES], [[], [self.TITLES[0]], []])
+
     def test_adopt_and_withdraw(self):
         first, second, third = self.keys
         self.assertIn(self.TITLES[0], self.refused("adopt", second))

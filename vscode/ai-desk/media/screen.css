@@ -65,13 +65,15 @@ svg{display:block;width:100%;height:auto}svg text{font:13.5px var(--vscode-font-
 .edit-button.check{border-color:transparent;background:var(--vscode-button-background);stroke:var(--vscode-button-foreground)}.edit-button:disabled{opacity:.5}
 /* 計画 */
 .steps{flex:none;max-height:40vh;overflow:auto;border-top:1px solid var(--line);margin:0 -20px;padding:10px 20px 14px}
-.step{display:grid;grid-template-columns:36px minmax(0,1fr) 16px;gap:0 8px;width:100%;padding:3px 8px;border-radius:4px}
+.step{display:grid;grid-template-columns:16px 28px minmax(0,1fr);gap:0 8px;width:100%;padding:3px 8px;border-radius:4px}
 .step:hover{background:var(--vscode-list-hoverBackground)}.step[aria-current]{background:var(--now);font-weight:600}
-.file{display:block;margin-left:44px;padding:0 6px;color:var(--sub);border-radius:4px;overflow-wrap:anywhere}.file[aria-current]{color:inherit;background:var(--now)}
-.type{border:1px solid var(--line);border-radius:5px;padding:8px 12px;margin:0 0 10px;cursor:pointer}.type[aria-current]{border-color:var(--on)}
+.file{display:block;margin-left:62px;padding:0 6px;color:var(--sub);border-radius:4px;overflow-wrap:anywhere}.file[aria-current]{color:inherit;background:var(--now)}
+.type{border:1px solid var(--line);border-radius:5px;padding:6px 12px;margin:0 0 6px;cursor:pointer}.type[aria-current]{border-color:var(--on)}
 pre{margin:6px 0 0;padding:8px 10px;overflow-x:auto;border-radius:4px;background:var(--vscode-textCodeBlock-background)}
 /* 採否 */
-.decision{width:16px;height:16px;margin-top:3px;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.decision.採用{stroke:var(--vscode-charts-green)}.decision.不採用{stroke:var(--vscode-charts-red)}
+.decision{width:16px;height:16px;margin-top:4px;fill:none;stroke:var(--sub);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.採用 .decision{stroke:var(--vscode-charts-green)}.採用 .decision circle{fill:var(--vscode-charts-green)}.採用 .decision path{stroke:var(--bg);stroke-width:2}.不採用 .decision{stroke:var(--vscode-charts-red);stroke-width:2}
+.step:is(.採用,.不採用)>span{color:color-mix(in srgb,var(--vscode-foreground) 60%,transparent)}.step.不採用>span:not(.number){text-decoration:line-through}
 /* リポジトリの解説。重要度は、ファイル名の色の濃さだけで表す */
 table{width:100%;max-width:860px;border-collapse:collapse}td{border-top:1px solid var(--line);padding:8px 14px 8px 0;vertical-align:top}td:first-child{width:34%;overflow-wrap:anywhere}
 .level-0{color:var(--on);font-weight:700}.level-1{color:var(--vscode-foreground)}.level-2{color:var(--sub)}
