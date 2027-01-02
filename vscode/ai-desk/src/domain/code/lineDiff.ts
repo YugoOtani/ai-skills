@@ -15,17 +15,25 @@ export function uniquePairs(before: string[], now: string[]): Pair[] {
 }
 
 function onlyPlaces(lines: string[]): Map<string, number> {
+  // 同じ文の行が、ファイルに何回出てくるかを数える
   const counts = new Map<string, number>();
   lines.forEach((text) => counts.set(text, (counts.get(text) ?? 0) + 1));
+
+  // ファイルに1回だけ出てくる文の、行の位置を求める
   return new Map(lines.map((text, index) => [text, index] as const).filter(([text]) => counts.get(text) === 1));
 }
 
 /** 順番を変えずに残っている行。前後の同じ部分を除いてから、間を突き合わせる */
 export function keptPairs(before: string[], now: string[]): Pair[] {
+  // 変更前と変更後で、ファイルの先頭と末尾にある変わっていない部分を見つける
   const shorter = Math.min(before.length, now.length);
   const head = countWhile(shorter, (index) => before[index] === now[index]);
   const tail = countWhile(shorter - head, (index) => before[before.length - 1 - index] === now[now.length - 1 - index]);
+
+  // 先頭と末尾に挟まれた部分で、順番を変えずに残っている行を見つける
   const middle = commonPairs(before.slice(head, before.length - tail), now.slice(head, now.length - tail));
+
+  // ファイル全体の位置で、残っている行の組を表す
   return [
     ...range(head).map((index): Pair => [index, index]),
     ...middle.map(([a, b]): Pair => [a + head, b + head]),
@@ -42,13 +50,18 @@ function countWhile(limit: number, isSame: (index: number) => boolean): number {
 
 // ---- Myersの差分 ----
 function commonPairs(before: string[], now: string[]): Pair[] {
+  // 変更前を変更後に変える最小の編集を、編集の数を増やしながら探す
   const history: Reached[] = [];
   let reached: Reached = new Map([[1, 0]]);
   for (let edits = 0; edits <= Math.min(before.length + now.length, MAX_EDITS); edits++) {
     history.push(reached);
     reached = advance(before, now, edits, reached);
+
+    // 両方の終わりに届く編集が見つかったら、その編集で残る行の組を返す
     if (isAtEnd(reached, before.length, now.length)) return traceBack(history, before.length, now.length);
   }
+
+  // 編集の数が上限を超えるファイルでは、変更前の行が変更後に1つも残っていないとみなす
   return [];
 }
 
@@ -77,12 +90,16 @@ function slide(before: string[], now: string[], start: number, k: number): numbe
 }
 
 function traceBack(history: Reached[], beforeEnd: number, nowEnd: number): Pair[] {
+  // 見つかった最小の編集を、ファイルの終わりから先頭へたどる
   const pairs: Pair[] = [];
   let [a, b] = [beforeEnd, nowEnd];
   for (let edits = history.length - 1; edits >= 0; edits--) {
+    // 編集の間にある、変わっていない行の組を集める
     const k = a - b;
     const start = startOn(k, edits, history[edits]);
     while (a > start && b > 0) pairs.push([--a, --b]);
+
+    // 足した行か消した行を1つさかのぼる
     if (isAdded(k, edits, history[edits])) b--;
     else a--;
   }

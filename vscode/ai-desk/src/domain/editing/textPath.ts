@@ -24,11 +24,16 @@ const textIn = ({ holder, key }: Spot): unknown => holder[key];
 
 /** 文の入っている場所。before と同じ文を優先し、なければ、今その場所にある文を返す */
 export function findSpot(data: unknown, path: TextPath, before: string): Spot | undefined {
+  // 道順が指す文の候補から、書き換え前と同じ文と、目印が一致する場所の文を見つける
   const spots = spotsIn(data, path, true).filter((spot) => typeof textIn(spot) === "string");
   const same = spots.filter((spot) => textIn(spot) === before);
   const expected = spots.find((spot) => spot.isExpected);
+
+  // 番号などの目印がない文は、書き換え前と同じ文がある場所を優先する
   const lastItem = path.filter(isItem).at(-1);
   if (lastItem && lastItem.by === undefined) return same.find((spot) => spot.isExpected) ?? same[0] ?? expected;
+
+  // 目印がある文は、目印が一致する場所を優先する。一致する場所がなければ、同じ文が1か所だけのときに限って場所を決める
   return same.find((spot) => spot.isExpected) ?? expected ?? (same.length === 1 ? same[0] : undefined);
 }
 
@@ -42,7 +47,10 @@ const isNamed = (part: ItemPart, index: number, item: any): boolean => (part.by 
 
 /** 同じ目印のものが2つ以上あるときのために、元の位置を先にする */
 function inOrder(items: unknown, first: number): [number, unknown][] {
+  // 書き換える文を含むはずのリストが、成果物のデータからなくなっていれば、文の候補がないとみなす
   if (!Array.isArray(items)) return [];
+
+  // 元の位置にある項目を、ほかの位置の項目より優先する
   const pairs = items.map((item, index): [number, unknown] => [index, item]);
   return [...pairs.filter(([index]) => index === first), ...pairs.filter(([index]) => index !== first)];
 }
@@ -58,10 +66,15 @@ export type Applied = { kind: "できた" } | { kind: "違う"; current: string 
 
 /** data を直接書き換える。1つでも文が違っていれば、何も変えない */
 export function applyChange(data: unknown, { paths, before, after }: TextChange): Applied {
+  // 書き換える文が、今の成果物のどこにあるかを探す
   const spots = paths.flatMap((path) => findSpot(data, path, before) ?? []);
   const different = spots.find((spot) => textIn(spot) !== before);
+
+  // 文がなくなっているか、別の文に変わっていれば、成果物を変えずにその事情を返す
   if (!spots.length) return { kind: "ない" };
   if (different) return { kind: "違う", current: textIn(different) as string };
+
+  // 同じ説明が入っている場所を、すべて新しい文に書き換える
   spots.forEach(({ holder, key }) => (holder[key] = after));
   return { kind: "できた" };
 }

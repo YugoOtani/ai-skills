@@ -31,13 +31,17 @@ export const placeLabel = (comment: Comment): string => placeText(comment, path.
 
 /** マウスを重ねたときに出す、場所と付けた文とやりとり */
 export function commentDetail(comment: Comment): string {
+  // コメントの場所、コメントを付けた文、本人とAIのやりとりを、1つの説明にまとめる
   const talk = comment.やりとり.map((one) => `${one.だれ}: ${one.文}`);
   return [placeText(comment, (file) => file), comment.場所.文, ...talk].join("\n\n");
 }
 
 function placeText(comment: Comment, fileLabel: (file: string) => string): string {
+  // コードに付いたコメントの場所を、ファイルと行番号で表す
   const { 画面: screen, 項目: child, キー: key, ファイル: file, 行: lines } = comment.場所;
   if (isOnCode(comment)) return `${screen === PLAN_CODE ? `${PLAN} ` : ""}${codePlace(fileLabel(file!), ...lines!)}`;
+
+  // 成果物に付いたコメントの場所を、画面、項目、番号で表す。断片を見分けるための英数字の印は、本人には意味がわからないので出さない
   const shownKey = key && !isStepMark(key) ? ` ${key}` : "";
   return `${screen}${child === undefined ? "" : `「${child}」`}${shownKey}`;
 }

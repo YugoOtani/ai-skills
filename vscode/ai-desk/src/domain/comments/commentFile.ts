@@ -56,8 +56,11 @@ export function readComments(file: string): Comment[] {
 
 // ---- 書く。ほかのコメントは、読めないものも含めてそのまま残す ----
 export function addComment(file: string, 場所: CommentPlace, text: string): void {
+  // 新しいコメントに、これまでの最大の番号の次の番号を付ける
   const comments = readAll(file);
   const last = Math.max(0, ...comments.map((comment) => Number(comment?.番号) || 0));
+
+  // 本人のコメントを、AIの対応を待つ「未対応」の状態で残す
   writeJson(file, [...comments, { 番号: last + 1, 場所, やりとり: [{ だれ: PERSON, 文: text.trim() }], 状態: OPEN }]);
 }
 
@@ -83,7 +86,10 @@ function change(file: string, number: number, edit: (comment: Comment) => Commen
 // ---- どこに出すか ----
 /** names は、画面の下に今並んでいる項目。なくなった項目のコメントは、見失わないように先頭へ出す */
 export function commentsOn(screen: string, child: string | undefined, names: string[], comments: Comment[]): Comment[] {
+  // コメントを付けた項目が画面からなくなっていれば、そのコメントを先頭の項目のものとして扱う
   const childOf = ({ 場所 }: Comment) => (names.length && !names.includes(場所.項目 ?? "") ? names[0] : 場所.項目);
+
+  // 表示する画面と項目に付いたコメントに絞る
   return comments.filter((comment) => comment.場所.画面 === screen && childOf(comment) === child);
 }
 

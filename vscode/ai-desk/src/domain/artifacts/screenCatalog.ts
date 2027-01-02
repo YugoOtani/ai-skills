@@ -41,9 +41,12 @@ const shownPlace = (place: any): object => without(place, ["開始", "コード"
 
 /** 場面ごとと、型と、図にない変更ごとの中身。空のものは除く */
 function planGroups(view: any): Children {
+  // 計画の図の場所と断片を、場面、型、図にない変更のどれに属するかで分ける
   const placesOfGroup = planPlacesByGroup(view);
   const stepsOfGroup = (group: string): any[] => view.手順.filter((step: any) => step.まとまり === group);
   const groups = new Set<string>([...Object.keys(placesOfGroup), ...view.手順.map((step: any) => step.まとまり)]);
+
+  // 図の場所も断片もないまとまりを、計画の画面の項目から除く
   const contents = [...groups].map((group) => [group, { 図: (placesOfGroup[group] ?? []).map(shownPlace), 断片: stepsOfGroup(group).map(shownStep) }] as const);
   return Object.fromEntries(contents.filter(([, content]) => content.図.length + content.断片.length > 0));
 }

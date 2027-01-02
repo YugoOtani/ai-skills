@@ -40,14 +40,20 @@ export function removeNote(file: string, note: KeptNote): void {
 
 /** screen は「仕様」「計画「型」の」のような、画面の呼び名 */
 export function notesOn(screen: string, feature: string, notes: KeptNote[]): PlacedNote[] {
+  // 質問の場所から、先頭に付いている機能の名前を除く
   const places = notes.map((note) => ({ note, place: withoutFeature(note.場所, feature) }));
+
+  // 指定された画面に付いた質問に絞り、画面のどの番号や矢印に付くかを決める
   return places.filter(({ place }) => place === screen || place.startsWith(`${screen} `)).map(({ note, place }) => ({ key: place.slice(screen.length).trim(), note }));
 }
 
 /** コードに付いた質問の場所。isPlan は、計画の差分について聞いたもの */
 export function codePlaceOf(note: KeptNote, feature: string): (CodePlace & { isPlan: boolean }) | undefined {
+  // 質問が、計画の差分と今のコードのどちらに付いたものかを見分ける
   const place = withoutFeature(note.場所, feature);
   const isPlan = place.startsWith(PLAN_CODE);
+
+  // 質問が付いたファイルと行を求める。コードの場所として読めなければ、コードの質問とみなさない
   const found = parseLines(isPlan ? place.slice(PLAN_CODE.length) : place);
   return found && { ...found, isPlan };
 }

@@ -8,8 +8,11 @@ export class LineMap {
   private readonly to: string[];
 
   constructor(before: string[], now: string[]) {
+    // 字下げだけが違う行を、同じ行とみなす
     this.from = before.map(trimmed);
     this.to = now.map(trimmed);
+
+    // 元のファイルの各行が、今のファイルの何行目にあるかを決める。別の場所へ移った行は、同じ文が1つだけのときに限る
     this.moved = new Map([...uniquePairs(this.from, this.to), ...keptPairs(this.from, this.to)].map(([a, b]) => [a + 1, b + 1]));
   }
 
@@ -45,9 +48,14 @@ const trimmed = (line: string): string => line.trim();
 
 /** 元のファイルが手元にないときに、文だけで探す。見つからないか、どれか決められなければ undefined */
 export function findBlock(lines: string[], block: string, near: number): number | undefined {
+  // 探しているコードと同じ文が並ぶ場所を、字下げの違いを無視して、ファイル全体から見つける
   const wanted = block.trim().split(/\r?\n/).map(trimmed);
   const isAt = (line: number) => wanted.every((text, offset) => lines[line - 1 + offset]?.trim() === text);
   const found = lines.map((_, index) => index + 1).filter(isAt);
+
+  // 空のコードは、場所を決められないものとする
   if (!wanted[0]) return undefined;
+
+  // 元の行番号にあるコードを優先する。元の行番号になければ、ファイルに1か所だけあるときに限って場所を決める
   return found.includes(near) ? near : found.length === 1 ? found[0] : undefined;
 }

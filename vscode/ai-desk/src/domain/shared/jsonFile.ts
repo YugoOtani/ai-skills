@@ -19,8 +19,9 @@ export const jsonText = (data: unknown): string => `${JSON.stringify(data, null,
 
 export const writeJson = (file: string, data: unknown): void => writeText(file, jsonText(data));
 
-/** 書きかけを読まれないように、できてから置き換える */
+/** 文をファイルに保存する。フォルダがなければ作る */
 export function writeText(file: string, text: string): void {
+  // 書きかけの中身が読まれないように、一時ファイルに書き終えてから本物と置き換える
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const draft = `${file}.tmp`;
   fs.writeFileSync(draft, text);

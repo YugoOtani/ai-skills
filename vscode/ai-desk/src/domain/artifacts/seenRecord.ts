@@ -28,8 +28,11 @@ export class SeenRecord {
 
   /** 1つだけを見たことにする。もうない名前は捨てる */
   markChildSeen(feature: string, screen: string, child: string, current: Children): void {
+    // 画面からなくなった項目の、見た記録を捨てる
     const seen = (this.read().見た中身[feature]?.[screen] ?? {}) as Children;
     const kept = Object.entries(seen).filter(([name]) => name in current);
+
+    // 指定された項目の今の中身を、利用者が見た中身として記録する
     this.markSeen(feature, screen, { ...Object.fromEntries(kept), [child]: current[child] });
   }
 

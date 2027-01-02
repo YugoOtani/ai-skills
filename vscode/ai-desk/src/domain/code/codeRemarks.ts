@@ -42,8 +42,11 @@ type Block = [line: string | number, what: string, why?: string | null, example?
 const BLOCK_FIELDS: [RemarkKind, number][] = [["what", 1], ["例", 3], ["why", 2]];
 
 function blockRemarks(code: any, path: TextPath): Remark[] {
+  // 場所を「ファイル:開始-終了」として読めないコードには、説明を付けない
   const place = parsePlace(code.場所);
   if (!place) return [];
+
+  // コードのまとまりごとの what・例・why を、コードの行に付く説明にする
   return (code.まとまり ?? []).flatMap((block: Block, index: number) => remarksOfBlock(block, place.file, [...path, "まとまり", itemAt(index, block, 0)]));
 }
 
@@ -61,9 +64,12 @@ export function within(places: CodePlace[], remarks: Remark[]): Remark[] {
 
 /** 同じ処理が別の場面にも出てくると、同じ説明が2回入っている */
 function uniqueOf(remarks: Remark[]): Remark[] {
+  // 同じ行に付く同じ内容の説明を、1つにまとめる
   const groups = new Map<string, Remark[]>();
   const keyOf = ({ kind, file, line, text, origin }: Remark) => JSON.stringify([kind, file, line, text, origin?.raw]);
   remarks.forEach((remark) => groups.set(keyOf(remark), [...(groups.get(keyOf(remark)) ?? []), remark]));
+
+  // まとめた説明に、もとの文が入っている場所をすべて持たせる
   return [...groups.values()].map(mergeSame);
 }
 

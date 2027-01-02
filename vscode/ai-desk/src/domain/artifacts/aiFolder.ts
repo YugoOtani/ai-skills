@@ -66,7 +66,10 @@ export class AiFolder {
 
   /** 番号が一番大きい計画のフォルダ */
   newestPlan(feature: string): string | undefined {
+    // 計画を作り直した順番を、フォルダ名の末尾の数字で決める。数字のない計画を最初とする
     const numberOf = (folder: string) => (folder === feature ? 0 : Number(PLAN_NUMBER.exec(folder)?.[2]));
+
+    // 同じ機能の計画のうち、最後に作り直した計画だけを有効にする
     const folders = this.planFolders().filter((folder) => this.featureOfPlan(folder) === feature);
     const newest = folders.sort((a, b) => numberOf(b) - numberOf(a))[0];
     return newest && this.inAi("plans", newest);
@@ -94,9 +97,14 @@ export class AiFolder {
   // ---- ファイルの変化 ----
   /** 変わったファイルから、読み直すものを決める */
   changeOf(file: string): Change {
+    // HTMLやMarkdownや書きかけのファイルが変わっても、成果物を読み直さない
     if (UNRELATED_FILE.test(file)) return UNRELATED;
+
+    // フォルダごと変わったときは、すべての成果物を読み直しの対象にする
     const parts = path.relative(this.inAi(), file).split(path.sep);
     if (isWholeFolder(parts)) return EVERYTHING;
+
+    // 変わったファイルの置き場所から、読み直す対象を、拡張の記録か1つの機能に絞る
     const [top, second] = parts;
     if (top === "ui") return RECORDS;
     if (top === "plans") return { kind: "機能", name: this.featureOfPlan(second) };
@@ -111,7 +119,10 @@ function isWholeFolder([top, second, third]: string[]): boolean {
 }
 
 function documentChange([, second, third]: string[]): Change {
+  // リポジトリの解説が変わったときは、すべての成果物を読み直しの対象にする
   if (second === ONBOARDING_FILE) return EVERYTHING;
+
+  // 仕様かタスクのファイルが変わったときは、その機能だけを読み直しの対象にする
   const isFeature = (second === "specs" || second === "tasks") && Boolean(third);
   return isFeature ? { kind: "機能", name: withoutSuffix(third) } : UNRELATED;
 }

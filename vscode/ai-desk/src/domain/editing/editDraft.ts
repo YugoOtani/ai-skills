@@ -14,7 +14,10 @@ export class EditDraft {
 
   /** 写しは、終わったら消す */
   static async use<T>(action: (draft: EditDraft) => Promise<T>): Promise<T> {
+    // 本物の成果物に触れずに書き換えを試せる、一時フォルダを用意する
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), "ai-desk-edit-"));
+
+    // 書き換えの結果にかかわらず、終わったら一時フォルダを消す
     try {
       return await action(new EditDraft(folder));
     } finally {
@@ -33,9 +36,14 @@ export class EditDraft {
 
   /** 写して、中身を返す。本物がなければ undefined */
   copyIn(original: string): any {
+    // 本物のファイルがなければ、写しを作らない
     const text = readText(original);
     if (text === undefined) return undefined;
+
+    // 保存する前に本物が変わったことに気づけるように、写した時点の中身を控える
     this.originals.set(original, text);
+
+    // 本物の写しを作り、検査に通ったときに本物と入れ替わるようにする
     this.replaceLater(original, this.pathOf(original));
     writeText(this.pathOf(original), text);
     return JSON.parse(text);

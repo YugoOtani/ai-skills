@@ -22,7 +22,10 @@ export function quote(text: string): string {
 export const createText = (prefix: string, skill: Skill, feature = ""): string => oneLine(`${prefix}${skill} ${feature}`);
 
 export function remakeText(prefix: string, skill: Skill, feature: string, screen: string): string {
+  // 同じスキルが作る仕様とテスト観点では、どちらの作り直しを頼むかを、依頼文に画面の名前を入れて伝える
   const target = skill === "spec-qa" ? `${feature} の${screen}` : `${feature} `;
+
+  // 今の仕様に合わせた作り直しを、AIに頼む文を作る
   return oneLine(`${prefix}${skill} ${target}を今の仕様に合わせて作り直して`);
 }
 
