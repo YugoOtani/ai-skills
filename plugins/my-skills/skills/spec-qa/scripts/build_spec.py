@@ -6,12 +6,13 @@
   build_spec.py 仕様.json 仕様.html --repo リポジトリ [--base onboardingのJSONかHTML]
   build_spec.py 仕様.json 仕様.html --repo リポジトリ --serve    テスト観点を画面で選び、JSONに保存する
   build_spec.py 仕様.json --check --repo リポジトリ    HTMLを作らず、問題と答えのない問いをJSONで出す
+  build_spec.py 仕様.json 仕様.html --repo リポジトリ --reflected Q3 Q5    答えの控えを、変更を反映し終えた番号だけ新しくする。省くと全部
   build_spec.py 仕様.json --affected Q3    Q3の答えを変えたときに見直すものを出す
 根拠の行番号は、仕様.json の「コミット」の時点のコードと照らす。--worktree を付けると、今のファイルと照らす(「コミット」が架空の値の見本のため)"""
 import argparse, html, json, re, sys
 from pathlib import Path
 
-from based_on import record_answers
+from based_on import ALL, record_answers, unknown_numbers
 from choose import serve
 from committed_code import Code, changed_warnings
 
@@ -359,6 +360,7 @@ def main():
     parser.add_argument("--serve", action="store_true")
     parser.add_argument("--worktree", action="store_true", help="「コミット」の時点でなく、今のファイルと照らす。「コミット」が架空の値の見本で使う")
     parser.add_argument("--check", action="store_true", help="HTMLを作らず、問題をJSONで出す")
+    parser.add_argument("--reflected", nargs="*", default=[ALL], metavar="Q番号", help="変更をテスト観点に反映し終えた番号。ほかの番号は、前の控えを残す")
     parser.add_argument("--affected", metavar="Q番号")
     args = parser.parse_args()
 
@@ -379,6 +381,8 @@ def main():
     glossary = load_glossary(find_base(args.base, args.repo.resolve()))
     data = load_checked(args, glossary)
     stop_if_errors()
+    errors.extend(f"--reflected: 仕様に {number} がない" for number in unknown_numbers(data, args.reflected))
+    stop_if_errors()
     warnings.extend(changed_warnings(code_of(data, args), [PLACE.match(value)[1] for value in evidence_of(data)]))
     if warnings:
         print(f"警告 {len(warnings)}件:", *(f"- {w}" for w in warnings), sep="\n")
@@ -388,7 +392,7 @@ def main():
         stop_if_errors()
     args.output.write_text(render(data, glossary), encoding="utf-8")
     used = {name for test in data["テスト観点"] for name in test["もと"]}
-    record_answers(args.content, data, "テスト観点", used)
+    record_answers(args.content, data, "テスト観点", used, args.reflected)
     print(f"{args.output} を作成")
     if unchosen(data):
         print("まだ選んでいないテスト観点:", *unchosen(data))

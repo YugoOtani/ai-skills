@@ -4,7 +4,8 @@
   review.py list     計画フォルダ            手順ごとの印と採否、図の問題だけをJSONで出す
   review.py adopt    計画フォルダ 印 …       採用してリポジトリに当てる
   review.py withdraw 計画フォルダ 印         採用を取り消す
-  review.py replace  計画フォルダ 下書き     作り直した計画に差し替える
+  review.py replace  計画フォルダ 下書き [--reflected Q3 Q5]
+                                             作り直した計画に差し替える。答えの控えは、仕様の変更を反映し終えた番号だけ新しくする
 印は、list が出す手順ごとの「印」"""
 import argparse, fcntl, json, os, shutil, sys
 from contextlib import contextmanager
@@ -12,6 +13,7 @@ from pathlib import Path
 
 import plan as plan_impl
 from adopt import Conflict, move
+from based_on import unknown_numbers
 from plan_data import load_steps, load_view, read_json
 from scenes import SCENES
 
@@ -148,14 +150,17 @@ def replace(args):
     """採用済みの手順は、もうリポジトリに当たっているので変えられない"""
     if args.draft.resolve() == args.plan.resolve():
         raise Refused("下書きは、計画とは別のフォルダに作る")
-    read_head(args.draft)
+    head = read_head(args.draft)
+    unknown = unknown_numbers(read_json(Path(head.get("仕様", "")), {"仕様": []}), args.reflected)
+    if unknown:
+        raise Refused(f"--reflected: 仕様に {'、'.join(unknown)} がない")
     old, new = steps_by_key(args.plan), steps_by_key(args.draft)
     lost = [key for key in adopted_keys(args.plan) if key not in new]
     if lost:
         names = "、".join(f"「{old[key]['変更内容']}」" if key in old else key for key in lost)
         raise Refused(f"採用済みの手順が変わっている: {names}。元のまま残し、直すなら新しい手順を後ろに足す")
     copy_plan(args.draft, args.plan)
-    plan_impl.record_plan(args.plan)
+    plan_impl.record_plan(args.plan, args.reflected)
     print(f"{args.plan} を差し替えた(変わった手順 {len(new.keys() - old.keys())}件)")
 
 
@@ -180,6 +185,7 @@ def main():
     commands.choices["adopt"].add_argument("keys", nargs="+", metavar="印")
     commands.choices["withdraw"].add_argument("key", metavar="印")
     commands.choices["replace"].add_argument("draft", type=Path)
+    commands.choices["replace"].add_argument("--reflected", nargs="*", default=[], metavar="番号", help="仕様の変更を計画に反映し終えた番号か、全部")
     args = parser.parse_args()
     try:
         if not args.plan.is_dir():

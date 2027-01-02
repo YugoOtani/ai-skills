@@ -400,6 +400,29 @@ class ReviewPlan(InTemporaryFolder):
         self.assertNotEqual(self.keys_of(view)[2], self.keys[2])
         self.assertEqual(read(note), {"計画": {"Q1": "一"}})
 
+    def test_replace_updates_only_reflected_answers(self):
+        """仕様を変えたあとに差し替えても、反映し終えた番号のほかは、前の控えが残る"""
+        note = self.repo / f".ai/ui/based-on/{FEATURE}.json"
+        spec = read(self.spec)
+        spec["仕様"][0]["答え"] = "新しい一"
+        write(self.spec, spec)
+        def replaced(number, *options):
+            copied, draft = self.folder / f"work-{number}", self.folder / f"draft-{number}"
+            shutil.copytree(self.work, copied, symlinks=True)
+            self.make_steps(copied, f"三の直し{number}\n")
+            self.build(draft, copied)
+            done = self.review("replace", draft, *options)
+            return done.returncode, done.stderr, read(note)["計画"]
+        self.assertEqual(replaced(1), (0, "", {"Q1": "一"}))
+        self.assertEqual(replaced(2, "--reflected", "Q2"), (0, "", {"Q1": "一"}))
+        current = self.view()["作業場所"]
+        code, reason, _ = replaced(3, "--reflected", "Q9")
+        self.assertEqual((code, self.view()["作業場所"]), (1, current))
+        self.assertIn("Q9", reason)
+        self.assertEqual(replaced(4, "--reflected", "Q1"), (0, "", {"Q1": "新しい一"}))
+        write(self.spec, {"仕様": [{**question, "答え": "また変えた"} for question in spec["仕様"]]})
+        self.assertEqual(replaced(5, "--reflected", "全部"), (0, "", {"Q1": "また変えた"}))
+
     def build_notes(self, examples, whys, draft=True):
         write(self.plan / "examples.json", {self.TITLES[2]: examples})
         write(self.plan / "why.json", {self.TITLES[2]: whys})
@@ -638,6 +661,61 @@ class Desk(InDocuments):
         self.assertEqual(self.desk("build", FEATURE, "タスク").returncode, 0)
         self.assertEqual(read(self.note), old)
         self.assertTrue(self.tasks.with_suffix(".html").exists())
+
+    def change_answers(self, *numbers):
+        def edit(data):
+            for question in data["仕様"]:
+                if question["番号"] in numbers:
+                    question["答え"] = f"{question['番号']}の新しい答え"
+        self.change(self.spec, edit)
+
+    def note_of_tests(self):
+        return read(self.note)["テスト観点"]
+
+    def build_spec(self, *options):
+        done = self.desk("build", FEATURE, "仕様", *options)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def test_rebuilding_the_spec_updates_only_reflected_answers(self):
+        self.build(SPEC_QA, self.spec)
+        before = self.note_of_tests()
+        self.change_answers("Q3", "Q5")
+        self.build_spec()
+        self.assertEqual(self.note_of_tests(), before)
+        self.build_spec("--reflected", "Q5")
+        self.assertEqual(self.note_of_tests(), {**before, "Q5": "Q5の新しい答え"})
+        self.build_spec("--reflected", "Q3", "Q5")
+        self.assertEqual(self.note_of_tests(), {**before, "Q3": "Q3の新しい答え", "Q5": "Q5の新しい答え"})
+        self.change_answers("Q1", "Q3")
+        self.change(self.spec, lambda data: data["仕様"][0].update({"答え": "もう一度変えた答え"}))
+        self.build_spec("--reflected", "全部")
+        self.assertEqual(self.note_of_tests()["Q1"], "もう一度変えた答え")
+
+    def test_numbers_start_and_stop_being_used(self):
+        """新しく使い始めた番号は今の答え、使わなくなった番号は消える。控えがなければ、全部が今の答え"""
+        self.build_spec()
+        before = self.note_of_tests()
+        note = read(self.note)
+        note["テスト観点"] = {**{name: answer for name, answer in before.items() if name != "Q1"}, "Q3": "前の答え", "Q99": "消えた問い"}
+        write(self.note, note)
+        self.build_spec()
+        self.assertEqual(self.note_of_tests(), {**before, "Q3": "前の答え"})
+
+    def test_building_the_spec_from_scratch_records_everything(self):
+        self.build(SPEC_QA, self.spec)
+        self.change_answers("Q3")
+        self.build(SPEC_QA, self.spec)
+        self.assertEqual(self.note_of_tests()["Q3"], "Q3の新しい答え")
+
+    def test_wrong_reflected_numbers_are_refused(self):
+        self.build(SPEC_QA, self.spec)
+        before = self.note.read_text(encoding="utf-8")
+        self.change_answers("Q3")
+        done = self.desk("build", FEATURE, "仕様", "--reflected", "Q3", "Q99")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("Q99", done.stdout + done.stderr)
+        self.refuse(self.desk("build", FEATURE, "タスク", "--reflected", "Q3"), "--reflected")
+        self.assertEqual(self.note.read_text(encoding="utf-8"), before)
 
     def test_unknown_feature_and_broken_file_are_refused(self):
         self.refuse(self.desk("comments", "ない機能"), FEATURE)

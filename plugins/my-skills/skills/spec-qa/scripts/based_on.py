@@ -5,6 +5,7 @@ from pathlib import Path
 
 SPEC_FOLDER = Path(".ai/docs/specs")
 NOTE_FOLDER = Path("ui/based-on")
+ALL = "全部"
 
 
 def note_path(spec_path):
@@ -25,13 +26,26 @@ def read_notes(path):
     return notes if isinstance(notes, dict) else {}
 
 
-def record_answers(spec_path, spec, screen, used):
-    """screen(テスト観点、タスク、計画)が使っている番号の、今の答えを控える"""
+def unknown_numbers(spec, reflected):
+    """反映し終えたと渡された番号のうち、仕様にないもの"""
+    known = {q["番号"] for q in spec["仕様"]} | {ALL}
+    return [number for number in reflected if number not in known]
+
+
+def merged_answers(before, now, used, reflected):
+    """反映し終えた番号と、新しく使い始めた番号だけを今の答えにする。ほかは前の控えのまま残す"""
+    kept = {} if ALL in reflected else {number: answer for number, answer in before.items() if number in used and number not in reflected}
+    return {**{number: answer for number, answer in now.items() if number in used}, **kept}
+
+
+def record_answers(spec_path, spec, screen, used, reflected=(ALL,)):
+    """screen(テスト観点、タスク、計画)が使っている番号の答えを控える。reflected は、仕様の変更を反映し終えた番号"""
     path = note_path(spec_path)
     if not path:
         return
-    answers = {q["番号"]: q["答え"] for q in spec["仕様"] if q["番号"] in used and "答え" in q}
-    notes = {**read_notes(path), screen: answers}
+    notes, now = read_notes(path), {q["番号"]: q["答え"] for q in spec["仕様"] if "答え" in q}
+    before = notes.get(screen)
+    notes[screen] = merged_answers(before if isinstance(before, dict) else {}, now, used, reflected)
     path.parent.mkdir(parents=True, exist_ok=True)
     draft = path.with_name(path.name + ".tmp")
     draft.write_text(json.dumps(notes, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

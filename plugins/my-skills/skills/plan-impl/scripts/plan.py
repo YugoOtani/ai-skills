@@ -6,7 +6,7 @@
 import argparse, json, os, re, shutil, subprocess, sys
 from pathlib import Path
 
-from based_on import record_answers
+from based_on import ALL, record_answers
 from scenes import SCENES, STEPS, check_scenes, lines_of
 from why_lines import QUESTION, comment_lines, extra_problem, source_problem, why_lines
 
@@ -340,14 +340,14 @@ def used_questions(steps):
     return {name for step in steps for name in step["仕様"]} | {source for source in sources if QUESTION.match(source)}
 
 
-def record_plan(plan):
+def record_plan(plan, reflected=(ALL,)):
     """計画が使った答えを控える。下書きは、差し替えたときに控える"""
     if plan.resolve().parent.parts[-len(PLANS_FOLDER):] != PLANS_FOLDER:
         return
     saved = load(plan / "plan.json", {})
     spec_path = Path(saved["仕様"]) if saved.get("仕様") else None
     if spec_path and spec_path.is_file():
-        record_answers(spec_path, load(spec_path, None), "計画", used_questions(saved["手順"]))
+        record_answers(spec_path, load(spec_path, None), "計画", used_questions(saved["手順"]), reflected)
 
 
 def step_markdown(step):

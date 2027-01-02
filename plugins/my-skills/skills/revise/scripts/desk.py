@@ -4,6 +4,7 @@
   desk.py reply    機能 < 返事.json  返事を付ける   [{"番号": 3, "返事": "…", "場所": {…}}]
   desk.py keep     機能 < 質問.json  質問と答えを残す [{"場所": "仕様 Q4", "文": "…", "問い": "…", "答え": "…"}]
   desk.py build    機能 仕様|タスク  検査してHTMLを作り直す
+                                     仕様に --reflected Q3 Q5 か 全部 を付けると、反映し終えた番号の答えの控えを新しくする
   desk.py build    リポジトリの解説
   desk.py check    機能              コメントと残した質問の形を確かめる
 「機能」は .ai/docs/specs/ などのファイル名。解説の分は「リポジトリの解説」"""
@@ -262,6 +263,8 @@ def check(ai, args):
 
 
 def build_command(ai, args):
+    if args.reflected and args.kind != "仕様":
+        raise Refused("--reflected は、仕様のビルドにだけ付ける")
     if args.name == REPOSITORY:
         script, content = "onboarding/scripts/build.py", ai / "docs/onboarding.json"
     elif args.kind:
@@ -269,7 +272,8 @@ def build_command(ai, args):
         content = ai / f"docs/{folder}/{args.name}.json"
     else:
         raise Refused("仕様かタスクのどちらかを付ける")
-    return [sys.executable, "-B", str(SKILLS / script), str(content), str(content.with_suffix(".html")), "--repo", str(ai.parent)]
+    options = ["--reflected", *args.reflected] if args.kind == "仕様" else []
+    return [sys.executable, "-B", str(SKILLS / script), str(content), str(content.with_suffix(".html")), "--repo", str(ai.parent), *options]
 
 
 def build(ai, args):
@@ -292,6 +296,7 @@ def main():
         command.set_defaults(run=action, kind=None)
         if name == "build":
             command.add_argument("kind", nargs="?", choices=BUILDS)
+            command.add_argument("--reflected", nargs="*", default=[], metavar="番号", help="変更をテスト観点に反映し終えた仕様の番号か、全部")
     args = parser.parse_args()
     try:
         ai = find_ai_folder()
