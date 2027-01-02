@@ -11,7 +11,7 @@ import { askText, commentText, createText, fixText, quote, remakeText } from "..
 
 const ready = (data?: unknown): Source => ({ exists: true, data, problems: [] });
 const missing: Source = { exists: false, problems: [] };
-const decided = ready({ 仕様: [{ 番号: "Q1", 答え: "a" }] });
+const decided = ready({ 仕様: [{ 番号: "Q1", 答え: "a" }], テスト観点: [] });
 
 test("入れる文は、いつも1行で、制御文字を含まない", () => {
   assert.equal(createText("/", "taskify", "ポイントの\n取り消し"), "/taskify ポイントの 取り消し");
@@ -44,8 +44,20 @@ test("先に要るものは、スキルごとに違う", () => {
   assert.deepEqual(labels("spec-qa", missing, missing), ["リポジトリの解説"]);
   assert.deepEqual(labels("taskify", missing, missing), ["リポジトリの解説", "仕様"]);
   assert.deepEqual(labels("taskify", ready(), decided), []);
-  assert.deepEqual(labels("taskify", ready(), ready({ 仕様: [{ 番号: "Q3" }] })), ["仕様の未決を決める: Q3"]);
+  assert.deepEqual(labels("taskify", ready(), ready({ 仕様: [{ 番号: "Q3" }], テスト観点: [] })), ["仕様の未決を決める: Q3"]);
   assert.deepEqual(labels("taskify", ready(), { ...decided, problems: ["壊れた"] }), ["仕様の問題を直す"]);
+});
+
+test("案を選んでいないテスト観点が残っていれば、taskify の先に要るものに出て、テスト観点の画面へ移る", () => {
+  const choices = { 選択肢: [["案1", "説明"], ["案2", "説明"]] };
+  const viewpoints = [{ 観点: "決まっている" }, { 観点: "未選択", ...choices }, { 観点: "選んだ", ...choices, 選んだ案: "案1" }, { 観点: "これも未選択", ...choices }];
+  const lacksOf = (skill: Parameters<typeof missingPrerequisites>[0], 仕様: object[], テスト観点: object[]) => missingPrerequisites(skill, ready(), ready({ 仕様, テスト観点 }));
+  const answered = [{ 番号: "Q1", 答え: "a" }];
+  const unchosen = { label: "テスト観点の案を選ぶ: 2番、4番", go: "テスト観点" };
+  assert.deepEqual(lacksOf("taskify", answered, viewpoints), [unchosen]);
+  assert.deepEqual(lacksOf("taskify", [{ 番号: "Q3" }], viewpoints), [{ label: "仕様の未決を決める: Q3", go: "仕様" }, unchosen]);
+  assert.deepEqual(lacksOf("taskify", answered, [viewpoints[0], viewpoints[2]]), []);
+  assert.deepEqual([...lacksOf("plan-impl", answered, viewpoints), ...lacksOf("spec-qa", answered, viewpoints)], []);
 });
 
 test("依頼文は、複数行のときだけファイルに置く", (t) => {

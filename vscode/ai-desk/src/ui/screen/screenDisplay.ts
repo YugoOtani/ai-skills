@@ -1,7 +1,7 @@
 /** 今どの画面を出しているか。開くこと、見たことの記録、押されたときの動き */
 import * as vscode from "vscode";
 import { ArtifactStore } from "../../domain/artifacts/artifactStore";
-import { FLOW, ONBOARDING_PAGES, PLAN, RELATED, SPEC } from "../../domain/artifacts/screenCatalog";
+import { FLOW, ONBOARDING_PAGES, PLAN, RELATED } from "../../domain/artifacts/screenCatalog";
 import { CodePlace, parsePlace } from "../../domain/code/codePlace";
 import { addComment, appendComment, closeComment, Comment, dropComment } from "../../domain/comments/commentFile";
 import { KeptNote, removeNote } from "../../domain/comments/keptNoteFile";
@@ -320,7 +320,7 @@ export class ScreenDisplay implements vscode.Disposable {
 
   private async goToPrerequisite(shown: ShownScreen, to: Prerequisite["go"]): Promise<void> {
     if (to === "解説") await this.openPage(FIRST_PAGE);
-    else if (shown.kind === "成果物") await this.open({ ...shown, screen: SPEC, child: undefined });
+    else if (shown.kind === "成果物") await this.open({ ...shown, screen: to, child: undefined });
   }
 
   // ---- 書き換える ----
