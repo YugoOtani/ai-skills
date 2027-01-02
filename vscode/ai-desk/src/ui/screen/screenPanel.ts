@@ -140,5 +140,5 @@ function frameHtml(webview: vscode.Webview, media: vscode.Uri): string {
 <html lang="ja"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}">
 <link rel="stylesheet" href="${urlOf("screen.css")}"></head>
 <body data-vscode-context='{"webviewSection":"screen","preventDefaultContextMenuItems":true}'><main id="page"></main><div id="tip" role="tooltip" hidden></div>
-<script nonce="${nonce}" src="${urlOf("screen.js")}"></script></body></html>`;
+<script type="module" nonce="${nonce}" src="${urlOf("screen/main.js")}"></script></body></html>`;
 }

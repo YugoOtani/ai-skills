@@ -1,4 +1,4 @@
-/** 成果物の画面で押されたもの。media/screen.js から届く */
+/** 成果物の画面で押されたもの。media/screen/ から届く */
 import { KeptNote } from "../../domain/comments/keptNoteFile";
 import { TextChange } from "../../domain/editing/textPath";
 import { Prerequisite } from "../../domain/requests/prerequisites";
