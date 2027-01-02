@@ -8,6 +8,7 @@ import { EditDraft } from "./editDraft";
 import { TextChange } from "./textPath";
 
 export const WHYS = "why.json";
+export const EXAMPLES = "examples.json";
 export const SCENES = "scenes.json";
 const PLAN_JSON = "plan.json";
 const PLAN_OUTPUTS = [PLAN_JSON, "plan.md"];
@@ -69,9 +70,9 @@ async function buildPage(store: ArtifactStore, draft: EditDraft, script: string,
 const pageOf = (json: string): string => json.replace(/\.json$/, ".html");
 
 export async function checkPlan(store: ArtifactStore, draft: EditDraft, folder: string): Promise<Reason> {
-  // 計画の組み立てに要る why.json と scenes.json を、検査用の写しにそろえる
+  // 計画の組み立てに要る why.json、examples.json、scenes.json を、検査用の写しにそろえる
   const made = draft.folderOf(folder);
-  [WHYS, SCENES].forEach((name) => draft.copyMissing(path.join(folder, name)));
+  [WHYS, EXAMPLES, SCENES].forEach((name) => draft.copyMissing(path.join(folder, name)));
 
   // 書き換えた文で、計画を組み立て直す
   const output = await store.scripts.run(PLAN_SCRIPT, ["build", made, ...planOptions(readJson(path.join(folder, PLAN_JSON)), made)]);

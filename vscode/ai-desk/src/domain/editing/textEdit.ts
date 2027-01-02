@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { ArtifactStore } from "../artifacts/artifactStore";
 import { SourceName } from "../artifacts/screenCatalog";
 import { writeJson } from "../shared/jsonFile";
-import { checkOnboarding, checkPlan, checkSpec, checkTasks, SCENES, WHYS } from "./artifactCheck";
+import { checkOnboarding, checkPlan, checkSpec, checkTasks, EXAMPLES, SCENES, WHYS } from "./artifactCheck";
 import { EditDraft } from "./editDraft";
 import { followEdit } from "./editFollowUp";
 import { Applied, applyChange, ItemPart, TextChange, TextPath } from "./textPath";
@@ -100,18 +100,18 @@ function saveStepsOf(store: ArtifactStore, { source, feature }: EditTarget, chan
   return planSaveSteps(store, store.files.newestPlan(feature!)!, change);
 }
 
-/** whyは why.json、図の文は scenes.json にある */
+/** 図の文は scenes.json、whatの例は examples.json、whyは why.json にある */
 function planSaveSteps(store: ArtifactStore, folder: string, change: TextChange): SaveSteps {
   // 図の文の書き換えは、図のもとになる scenes.json に保存する
   const check = (draft: EditDraft) => checkPlan(store, draft, folder);
-  const isWhy = change.paths[0][0] === "手順";
-  if (!isWhy) return { file: path.join(folder, SCENES), draftChange: change, check };
+  const [[part, , list]] = change.paths;
+  if (part !== "手順") return { file: path.join(folder, SCENES), draftChange: change, check };
 
-  // whyの書き換えは、whyのもとになる why.json に保存する
-  return { file: path.join(folder, WHYS), draftChange: { ...change, paths: change.paths.map(whyPath) }, check };
+  // 断片の例とwhyの書き換えは、それぞれのもとになるファイルに保存する
+  return { file: path.join(folder, list === "例" ? EXAMPLES : WHYS), draftChange: { ...change, paths: change.paths.map(notePath) }, check };
 }
 
-/** 画面が持つ計画の道順 [手順, 断片, 文, 1文, なぜ] を、why.json の [変更内容, 1文, なぜ] に直す */
-function whyPath([, step, , statement, field]: TextPath): TextPath {
-  return [(step as ItemPart).value as string, statement, field];
+/** 画面が持つ計画の道順 [手順, 断片, 文か例, 1つ分, 項目] を、もとのファイルの [変更内容, 1つ分, 項目] に直す */
+function notePath([, step, , note, field]: TextPath): TextPath {
+  return [(step as ItemPart).value as string, note, field];
 }

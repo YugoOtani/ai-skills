@@ -1,4 +1,5 @@
 import * as assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -122,4 +123,40 @@ test("まだ見ていない場面は、図の文を直しても未読のまま",
   assert.deepEqual(await save("言い換え", "もう一度"), { kind: "保存した" });
   await store.load(FEATURE);
   assert.equal(isUnread(), false);
+});
+
+test("計画の例とwhyを直すと、それぞれのもとのファイルと plan.json が変わる", async (t) => {
+  const { store } = await sample(t);
+  const { root } = store;
+  const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ai-desk-work-")));
+  t.after(() => fs.rmSync(work, { recursive: true, force: true }));
+  const git = (folder: string, ...args: string[]) => execFileSync("git", ["-C", folder, "-c", "user.name=t", "-c", "user.email=t@localhost", ...args]);
+  const plan = (...args: string[]) => execFileSync("python3", ["-B", path.join(SKILLS, "plan-impl/scripts/plan.py"), ...args]);
+  git(root, "init", "-q");
+  git(root, "add", "src");
+  git(root, "commit", "-qm", "始め");
+  const copied = path.join(work, "copy");
+  plan("start", copied, "--repo", root);
+  git(copied, "switch", "-q", "plan-steps");
+  fs.writeFileSync(path.join(copied, "b.py"), "# 三を出す\nprint(3)\n");
+  git(copied, "add", "b.py");
+  git(copied, "commit", "-qm", "三を足す");
+  git(copied, "branch", "-f", "plan-done", "plan-steps");
+  const folder = store.files.inAi("plans", FEATURE);
+  const examples = (example: string) => ({ 三を足す: [{ what: "# 三を出す", 例: example }] });
+  const whys = (why: string) => ({ 三を足す: [{ 文: "print(3)", なぜ: why }] });
+  writeJson(path.join(folder, "examples.json"), examples("`3` が出る"));
+  writeJson(path.join(folder, "why.json"), whys("三が要る"));
+  plan("build", folder, "--work", copied, "--title", FEATURE, "--draft");
+  await store.load(FEATURE);
+
+  const [step] = store.planOf(FEATURE)!.手順;
+  const edit = (list: string, item: object, by: string, field: string, before: string, after: string) =>
+    saveEdit(store, { source: "計画", feature: FEATURE, screen: "計画" }, { paths: [["手順", itemAt(0, step, "変更内容"), list, itemAt(0, item, by), field]], before, after });
+  assert.deepEqual(await edit("例", step.例![0], "what", "例", "`3` が出る", "画面に `3` が出る"), { kind: "保存した" });
+  assert.deepEqual(readJson(path.join(folder, "why.json")), whys("三が要る"));
+  assert.deepEqual(await edit("文", step.文[0], "文", "なぜ", "三が要る", "三を見せるため"), { kind: "保存した" });
+  assert.deepEqual([readJson(path.join(folder, "examples.json")), readJson(path.join(folder, "why.json"))], [examples("画面に `3` が出る"), whys("三を見せるため")]);
+  const [saved] = readJson(path.join(folder, "plan.json")).手順;
+  assert.deepEqual([saved.例[0].例, saved.文[0].なぜ], ["画面に `3` が出る", "三を見せるため"]);
 });

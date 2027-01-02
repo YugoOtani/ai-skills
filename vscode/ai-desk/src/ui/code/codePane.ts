@@ -28,7 +28,7 @@ export class CodePane implements vscode.Disposable {
     const provider = { provideTextDocumentContent: (uri: vscode.Uri) => readCommitted(baseOf(uri)) };
     this.registrations = [
       vscode.workspace.registerTextDocumentContentProvider(PLAN_SCHEME, provider),
-      vscode.commands.registerCommand(OPEN_SOURCE, (work: string, file: string, first: number, last: number) => this.openBase(work, file, first, last)),
+      vscode.commands.registerCommand(OPEN_SOURCE, (work: string, file: string, first: number, last: number, revision?: string) => this.openBase(work, file, first, last, revision)),
     ];
   }
 
@@ -117,10 +117,10 @@ export class CodePane implements vscode.Disposable {
     this.notes.showStep(afterUri(view, step, file), step.印, whysOf(view, step, file));
   }
 
-  /** whyの根拠は、計画を作り始めたときの行番号で書かれている */
-  private async openBase(work: string, file: string, first: number, last: number): Promise<void> {
-    // whyの根拠になったコードを、計画を作り始めた時点のファイルで用意する
-    const document = await vscode.workspace.openTextDocument(committedUri({ work, revision: BASE, file }));
+  /** whyの根拠の行番号は、計画では作り始めたとき、タスクでは「コミット」の時点のもの */
+  private async openBase(work: string, file: string, first: number, last: number, revision?: string): Promise<void> {
+    // whyの根拠になったコードを、行番号が指す時点のファイルで用意する
+    const document = await vscode.workspace.openTextDocument(committedUri({ work, revision: revision ?? BASE, file }));
 
     // 根拠の行を選んだ状態で見せる
     const selection = new vscode.Range(first - 1, 0, last - 1, Number.MAX_SAFE_INTEGER);

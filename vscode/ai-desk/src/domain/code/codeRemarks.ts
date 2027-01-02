@@ -13,6 +13,8 @@ export interface Remark {
   text: string;
   /** 用語の印も入った、元の文と場所。注意は2つの文をつなげているので、ない */
   origin?: { raw: string; paths: TextPath[] };
+  /** whyの根拠 */
+  sources?: string[];
 }
 
 const MARKUP = /\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g;
@@ -31,30 +33,37 @@ function warningOf(item: any): Remark[] {
 }
 
 const sceneRemarks = (scene: any, order: number): Remark[] =>
-  scene.手順.flatMap((code: any, index: number) => blockRemarks(code, ["既存の処理", itemAt(order, scene, "場面"), "手順", itemAt(index, code, "場所")]));
+  scene.手順.flatMap((code: any, index: number) => codeRemarks(code, ["既存の処理", itemAt(order, scene, "場面"), "手順", itemAt(index, code, "場所")]));
 
-const relatedRemarks = (code: any, index: number): Remark[] => blockRemarks(code, ["関連する処理", itemAt(index, code, "見出し")]);
+const relatedRemarks = (code: any, index: number): Remark[] => codeRemarks(code, ["関連する処理", itemAt(index, code, "見出し")]);
 
-/** コードの中のまとまり1つ分 */
-type Block = [line: string | number, what: string, why?: string | null, example?: string];
+/** コードの中のまとまり1つ分。行は始まりの行 */
+interface Block {
+  行: number;
+  what: string;
+  例: string;
+}
 
-/** まとまりの中での位置。表示の順に並べる */
-const BLOCK_FIELDS: [RemarkKind, number][] = [["what", 1], ["例", 3], ["why", 2]];
+/** whyを付けた行 */
+interface Reason {
+  行: number;
+  なぜ: string;
+  もと: string[];
+}
 
-function blockRemarks(code: any, path: TextPath): Remark[] {
+function codeRemarks(code: any, path: TextPath): Remark[] {
   // 場所を「ファイル:開始-終了」として読めないコードには、説明を付けない
   const place = parsePlace(code.場所);
   if (!place) return [];
 
-  // コードのまとまりごとの what・例・why を、コードの行に付く説明にする
-  return (code.まとまり ?? []).flatMap((block: Block, index: number) => remarksOfBlock(block, place.file, [...path, "まとまり", itemAt(index, block, 0)]));
-}
-
-const remarksOfBlock = (block: Block, file: string, path: TextPath): Remark[] =>
-  BLOCK_FIELDS.flatMap(([kind, field]) => {
-    const raw = block[field] as string | null | undefined;
-    return raw || kind === "what" ? [{ kind, file, line: Number(block[0]), text: withoutTerms(raw!), origin: { raw: raw!, paths: [[...path, field]] } }] : [];
+  // whatと例をまとまりの始まりの行に、whyをそれぞれの行に付ける説明にする
+  const remarkOf = (kind: RemarkKind, list: string, item: any, index: number, field: string): Remark => ({
+    kind, file: place.file, line: item.行, text: withoutTerms(item[field]), origin: { raw: item[field], paths: [[...path, list, itemAt(index, item, "行"), field]] },
   });
+  const blocks = (code.まとまり ?? []).flatMap((block: Block, index: number) => [remarkOf("what", "まとまり", block, index, "what"), remarkOf("例", "まとまり", block, index, "例")]);
+  const reasons = (code.why ?? []).map((reason: Reason, index: number) => ({ ...remarkOf("why", "why", reason, index, "なぜ"), sources: reason.もと }));
+  return [...blocks, ...reasons];
+}
 
 /** 開いている場面や処理の範囲に絞る。壊しやすいところは見落とすと困るので、いつも残す */
 export function within(places: CodePlace[], remarks: Remark[]): Remark[] {
@@ -66,7 +75,7 @@ export function within(places: CodePlace[], remarks: Remark[]): Remark[] {
 function uniqueOf(remarks: Remark[]): Remark[] {
   // 同じ行に付く同じ内容の説明を、1つにまとめる
   const groups = new Map<string, Remark[]>();
-  const keyOf = ({ kind, file, line, text, origin }: Remark) => JSON.stringify([kind, file, line, text, origin?.raw]);
+  const keyOf = ({ kind, file, line, text, origin, sources }: Remark) => JSON.stringify([kind, file, line, text, origin?.raw, sources]);
   remarks.forEach((remark) => groups.set(keyOf(remark), [...(groups.get(keyOf(remark)) ?? []), remark]));
 
   // まとめた説明に、もとの文が入っている場所をすべて持たせる

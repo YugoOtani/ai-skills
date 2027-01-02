@@ -9,7 +9,8 @@ import { DocumentLines } from "./documentLines";
 import { baseOf, fileOf, isBeforeSide, PLAN_SCHEME } from "./documentUris";
 import { BoxEntry, NoteBox, noteComment, talkBox, whyComment } from "./noteBoxes";
 import { textOfLines } from "./selectedLines";
-import { AdoptedWhy, StepWhy } from "./stepWhys";
+import { PlanView } from "../../domain/plan/planView";
+import { AdoptedWhy, reasonText, StepWhy } from "./stepWhys";
 
 /** 長くなるので、行の上でなく枠に出す説明 */
 const IN_BOX: RemarkKind[] = ["例", "why"];
@@ -18,6 +19,8 @@ const IN_BOX: RemarkKind[] = ["例", "why"];
 export interface Explained {
   feature: string;
   tasks: any;
+  /** whyの根拠になる、仕様の問いと答え */
+  questions: PlanView["仕様"];
   notes: KeptNote[];
   comments: Comment[];
   adopted: AdoptedWhy[];
@@ -101,7 +104,7 @@ export class ExplainedCode {
 
   // ---- 枠 ----
   async entriesIn(document: vscode.TextDocument): Promise<BoxEntry[]> {
-    // 行の下の枠に、例とwhy、計画の差分のwhy、採用した断片のwhy、残した質問を出す
+    // 行の下の枠に、例とwhy、計画の差分のwhyと例、採用した断片のwhyと例、残した質問を出す
     const remarkEntries = await this.remarkEntries(document);
     const stepEntries = this.stepEntries(document);
     return [...remarkEntries, ...stepEntries, ...(await this.adoptedEntries(document)), ...this.noteEntries(document)];
@@ -110,25 +113,26 @@ export class ExplainedCode {
   private async remarkEntries(document: vscode.TextDocument): Promise<BoxEntry[]> {
     // 既存のコードの例とwhyを、その場で書き換えられる説明として枠に入れる
     const inBox = (await this.located(document)).filter((remark) => IN_BOX.includes(remark.kind));
-    return inBox.map(({ kind, lineNow, text, origin }) => ({ start: lineNow, end: lineNow, comment: whyComment(new vscode.MarkdownString(text), { source: "タスク", origin: origin! }, kind) }));
+    const base = { work: this.root, revision: this.explained?.tasks?.コミット, questions: this.explained?.questions ?? {} };
+    return inBox.map(({ kind, lineNow, text, origin, sources }) => ({ start: lineNow, end: lineNow, comment: whyComment(reasonText(text, sources, base), { source: "タスク", origin: origin! }, kind) }));
   }
 
   private stepEntries(document: vscode.TextDocument): BoxEntry[] {
-    // 今開いている差分にだけ、断片を変更した理由を出す
+    // 今開いている差分にだけ、断片を変更した理由と、whatコメントの例を出す
     const whys = this.step?.uri === document.uri.toString() ? this.step.whys : [];
-    return whys.map(({ start, end, body, origin }) => ({ start, end, comment: whyComment(body, { source: "計画", origin }) }));
+    return whys.map(({ kind, start, end, body, origin }) => ({ start, end, comment: whyComment(body, { source: "計画", origin }, kind) }));
   }
 
   /** 断片ごとに元のファイルが違う。Gitをたくさん同時に動かさないように、1つずつ突き合わせる */
   private async adoptedEntries(document: vscode.TextDocument): Promise<BoxEntry[]> {
-    // 採用した断片のwhyを、リポジトリの普通のファイルにだけ出す
+    // 採用した断片のwhyと例を、リポジトリの普通のファイルにだけ出す
     const file = isFile(document) ? this.fileOf(document) : undefined;
     const entries: BoxEntry[] = [];
 
-    // 採用したあとに1行でも変わったコードには、whyを出さない
-    for (const { base, start, end, body, origin } of this.adopted.filter((why) => why.base.file === file)) {
+    // 採用したあとに1行でも変わったコードには、whyも例も出さない
+    for (const { kind, base, start, end, body, origin } of this.adopted.filter((why) => why.base.file === file)) {
       const range = (await this.lines.map(document, base)).wholeNow(start, end);
-      if (range) entries.push({ start: range[0], end: range[1], comment: whyComment(body, { source: "計画", origin }) });
+      if (range) entries.push({ start: range[0], end: range[1], comment: whyComment(body, { source: "計画", origin }, kind) });
     }
     return entries;
   }

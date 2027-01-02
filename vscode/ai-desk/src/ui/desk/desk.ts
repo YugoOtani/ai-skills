@@ -244,7 +244,9 @@ export class Desk implements vscode.Disposable {
     const adopted = focus ? [] : adoptedWhys(this.store.planOf(feature));
 
     // 選んでいる機能の、コードのそばに出す説明とコメントを集める
-    return { feature, tasks: this.store.feature(feature)?.sources.タスク.data, notes: this.store.notesOf(feature), comments: this.store.commentsOf(feature), adopted, focus };
+    const sources = this.store.feature(feature)?.sources;
+    const questions = Object.fromEntries((sources?.仕様.data?.仕様 ?? []).map((question: any) => [question.番号, [question.問い, question.答え ?? ""]]));
+    return { feature, tasks: sources?.タスク.data, questions, notes: this.store.notesOf(feature), comments: this.store.commentsOf(feature), adopted, focus };
   }
 
   /** エディタの右上に出す、採否のアイコン */

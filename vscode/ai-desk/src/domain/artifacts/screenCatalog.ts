@@ -34,7 +34,7 @@ const without = (item: object, names: string[]): object => Object.fromEntries(Ob
 
 const byName = (items: any[], nameKey: string): Children => Object.fromEntries(items.map((item) => [item[nameKey], item]));
 
-const shownStep = (step: any): object => ({ 印: step.印, 変更内容: step.変更内容, なぜ: step.文.map((statement: any) => statement.なぜ) });
+const shownStep = (step: any): object => ({ 印: step.印, 変更内容: step.変更内容, 例: (step.例 ?? []).map((example: any) => example.例), なぜ: step.文.map((statement: any) => statement.なぜ) });
 
 /** 行番号やコードは、ほかの断片が変わっただけでもずれるので比べない */
 const shownPlace = (place: any): object => without(place, ["開始", "コード", "関係する手順"]);

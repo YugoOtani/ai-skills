@@ -17,6 +17,14 @@ export interface Statement {
   もと?: string[];
 }
 
+/** 断片が足したwhatコメントと、その例 */
+export interface StepExample {
+  ファイル: string;
+  行: [number, number];
+  what: string;
+  例: string;
+}
+
 export interface Step {
   番号: number;
   変更内容: string;
@@ -24,6 +32,8 @@ export interface Step {
   前提: string[];
   /** この断片が書き換える行やファイルを作る断片の、変更内容。古いスキルの review.py は出さない */
   先に当てる?: string[];
+  /** 例を付けない版のスキルで作った計画にはない */
+  例?: StepExample[];
   文: Statement[];
   ファイル: ChangedFile[];
   印: string;

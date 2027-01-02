@@ -78,23 +78,28 @@ test("読めないものは飛ばし、消すときは残す", (t) => {
   assert.deepEqual(readNotes(file), []);
 });
 
-test("例は、whatとwhyの間に出す。whyがなくても出す", () => {
-  const blocks = [[1, "残高を読む", "理由", "残高が `10` になる"], [3, "残高を減らす", null, "残高が `7` になる"]];
-  const tasks = { 既存の処理: [], 関連する処理: [{ 見出し: "残高", 場所: "a.py:1-9", まとまり: blocks }], 壊しやすいところ: [] };
-  assert.deepEqual(remarksOf(tasks).map(({ kind, line }) => `${kind}${line}`), ["what1", "例1", "why1", "what3", "例3"]);
+test("例はwhatの行に、whyはそれぞれの行に付き、根拠を持つ", () => {
+  const blocks = [{ 行: 1, what: "残高を読む", 例: "残高が `10` になる" }, { 行: 3, what: "残高を減らす", 例: "残高が `7` になる" }];
+  const reasons = [{ 行: 2, なぜ: "理由", もと: ["Q1"] }, { 行: 3, なぜ: "別の理由", もと: ["推測"] }];
+  const tasks = { 既存の処理: [], 関連する処理: [{ 見出し: "残高", 場所: "a.py:1-9", まとまり: blocks, why: reasons }], 壊しやすいところ: [] };
+  const remarks = remarksOf(tasks);
+  assert.deepEqual(remarks.map(({ kind, line }) => `${kind}${line}`), ["what1", "例1", "what3", "例3", "why2", "why3"]);
+  assert.deepEqual(remarks.slice(-2).map(({ sources }) => sources), [["Q1"], ["推測"]]);
+  assert.deepEqual(remarks.at(-1)!.origin!.paths, [["関連する処理", { index: 0, by: "見出し", value: "残高" }, "why", { index: 1, by: "行", value: 3 }, "なぜ"]]);
 });
 
 test("同じ説明は1回だけ。違う説明は全部残す", () => {
-  const arrow = (...blocks: unknown[]) => ({ 場所: "a.py:1-9", まとまり: blocks });
+  const what = { 行: 1, what: "[[残高|今の値]]を読む", 例: "例" };
+  const arrow = (なぜ: string) => ({ 場所: "a.py:1-9", まとまり: [what], why: [{ 行: 1, なぜ, もと: ["推測"] }] });
   const tasks = {
-    既存の処理: [{ 手順: [arrow([1, "[[残高|今の値]]を読む", "理由1"]), arrow(["1", "[[残高|今の値]]を読む", "理由2"])] }],
+    既存の処理: [{ 手順: [arrow("理由1"), arrow("理由2")] }],
     関連する処理: [{ 場所: "b.py:2-3" }],
     壊しやすいところ: [{ すると: "消す", 起きること: "落ちる", 場所: "a.py:1-2" }],
   };
-  assert.deepEqual(remarksOf(tasks).map(({ kind, line, text }) => `${kind}${line}${text}`), ["注意1消す → 落ちる", "what1残高を読む", "why1理由1", "why1理由2"]);
+  assert.deepEqual(remarksOf(tasks).map(({ kind, line, text }) => `${kind}${line}${text}`), ["注意1消す → 落ちる", "what1残高を読む", "例1例", "why1理由1", "why1理由2"]);
   assert.deepEqual(remarksOf(undefined), []);
   const kindsIn = (file: string, start: number, end: number) => within([{ file, start, end }], remarksOf(tasks)).map(({ kind }) => kind);
-  assert.deepEqual(kindsIn("a.py", 1, 3), ["注意", "what", "why", "why"]);
+  assert.deepEqual(kindsIn("a.py", 1, 3), ["注意", "what", "例", "why", "why"]);
   assert.deepEqual(kindsIn("a.py", 2, 3), ["注意"]);
   assert.deepEqual(kindsIn("b.py", 1, 3), ["注意"]);
 });
