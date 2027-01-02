@@ -441,6 +441,19 @@ review.py replace  <計画> <下書き>   作り直した計画に差し替え�
 | `ui/code/stepWhys.ts`、`stepUris.ts` | 計画の断片に付くwhyと、差分のURI |
 | `ui/code/documentLines.ts`、`documentUris.ts`、`selectedLines.ts` | 開いているファイルの行の突き合わせ、ファイルの場所、選んでいる行 |
 | `ui/shared/contextKeys.ts`、`errorReport.ts`、`featureSelection.ts` | `when` で使う印、失敗の知らせ、選んでいる機能 |
+| `media/screen/main.js` | 画面のスクリプトの入口。拡張から届いた知らせを振り分ける |
+| `media/screen/pageView.js` | 画面の描き直し。読んでいた位置と開いていたものを保つ |
+| `media/screen/shownPage.js` | 今出している画面のデータと、描き直しの頼み方 |
+| `media/screen/extensionHost.js` | 拡張への知らせ |
+| `media/screen/press.js` | クリックとキーで押したときの動き |
+| `media/screen/selectedText.js`、`textBlocks.js` | 選んでいる文と右クリックした文の知らせ、文の探し方 |
+| `media/screen/notePlacement.js`、`noteMarks.js`、`noteBoxes.js` | 残した質問とコメントの枠を文のそばに置くこと、吹き出しの印、枠の中身 |
+| `media/screen/commentWriting.js` | 新しいコメントを書く欄 |
+| `media/screen/inlineEdit.js` | その場の書き換え |
+| `media/screen/requestDraft.js` | 依頼文の書きかけ |
+| `media/screen/textInput.js`、`boxParts.js` | 入力欄、アイコンのボタン、段落 |
+| `media/screen/termTip.js` | 用語の意味の表示 |
+| `media/screen.css` | 画面の見た目 |
 
 ### 作る順番
 
