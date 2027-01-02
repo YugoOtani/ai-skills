@@ -5,6 +5,7 @@
 使い方:
   build_tasks.py タスク.json タスク.html --repo リポジトリ [--spec 仕様のJSON] [--base onboardingのJSONかHTML] [--plan plan.json]
   build_tasks.py タスク.json --check --repo リポジトリ    HTMLを作らず、問題をJSONで出す
+場所と行番号は、タスク.json の「コミット」の時点のコードと照らす。--worktree を付けると、今のファイルと照らす(「コミット」が架空の値の見本のため)
 --spec を省くと、タスク.json と同じ名前の仕様を .ai/docs/specs/ から探す"""
 import argparse, html, json, re, subprocess, sys
 from collections import Counter
@@ -12,6 +13,7 @@ from pathlib import Path
 
 from based_on import record_answers
 from comments import SLASH, mark_for
+from committed_code import Code, changed_warnings
 from plan_places import places_in_plan
 from why_lines import extra_problem, source_problem, why_lines
 
@@ -209,9 +211,9 @@ def check_reading(data):
     warnings.extend(f"{RELATED}「{x['見出し']}」: どのタスクからも読まれない。要らなければ外す" for x in data[RELATED] if x["場所"] not in used)
 
 
-def check_plan(data, plan, repo):
+def check_plan(data, plan, code):
     """計画が触る場所のうち、図にも断片にも出ていないもの。計画が正しいとは限らないので、警告にとどめる"""
-    found, problem = places_in_plan(plan, repo)
+    found, problem = places_in_plan(plan, code)
     if problem:
         warnings.append(f"計画: {problem}")
     shown = [line_range(block["場所"]) for block in blocks_of(data)]
@@ -248,10 +250,10 @@ def check_units(block):
         errors.append(f"{block['場所']}: まとまりは{start}行目から始め、{end}行目までの間に、行の順に書く")
 
 
-def check_whys(block, spec, repo):
+def check_whys(block, spec, code):
     """決めた行に、whyが1つずつあるか。ほかの行のwhyには、確かな根拠があるか"""
     path, start, end = line_range(block["場所"])
-    lines = file_lines(path, repo)
+    lines = code.lines(path)
     wanted = {line for line in why_lines(path, lines) if start <= line <= end}
     reasons = block.get(WHY, [])
     given = [reason["行"] for reason in reasons]
@@ -268,13 +270,8 @@ def check_whys(block, spec, repo):
             errors.append(f"{where}: whyの「もと」が空。根拠が見つからなければ「推測」と書く")
         elif reason in extra and extra_problem(reason["もと"]):
             errors.append(f"{where}: {extra_problem(reason['もと'])}")
-        found = [source_problem(source, {q["番号"] for q in spec["仕様"]}, lambda name: len(file_lines(name, repo)), lambda commit: has_commit(repo, commit)) for source in reason["もと"]]
+        found = [source_problem(source, {q["番号"] for q in spec["仕様"]}, lambda name: len(code.lines(name)), lambda commit: has_commit(code.repo, commit)) for source in reason["もと"]]
         errors.extend(f"{where}: {problem}" for problem in found if problem)
-
-
-def file_lines(path, repo):
-    target = (repo / path).resolve()
-    return target.read_text(encoding="utf-8", errors="replace").splitlines() if target.is_relative_to(repo) and target.is_file() else []
 
 
 def has_commit(repo, commit):
@@ -299,23 +296,21 @@ def check_terms(texts_by_page, names, files):
         count(page, noted, "注釈")
 
 
-def read_code(value, repo):
+def read_code(value, code):
     path, start, end = line_range(value)
-    target = (repo / path).resolve()
-    if not target.is_relative_to(repo) or not target.is_file():
-        errors.append(f"場所: {path} がない")
+    if not code.has(path):
+        errors.append(f"場所: {path} が、{code.name}にない")
         return ""
-    lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
+    lines = code.lines(path)
     if not 1 <= start <= end <= len(lines):
-        errors.append(f"場所: {value} の行がない(全{len(lines)}行)")
+        errors.append(f"場所: {value} の行が、{code.name}にない(全{len(lines)}行)")
         return ""
     return "\n".join(lines[start - 1:end])
 
 
-def comment_mark(value, repo):
+def comment_mark(value, code):
     path, start, _ = line_range(value)
-    lines_before = (repo / path).read_text(encoding="utf-8", errors="replace").splitlines()[:start - 1]
-    mark = mark_for(path, lines_before)
+    mark = mark_for(path, code.lines(path)[:start - 1])
     if not mark:
         warnings.append(f"{path}: コメントの記号がわからないので // で表示する。scripts/comments.py に足せる")
     return mark or SLASH
@@ -428,7 +423,11 @@ def load_sources(args, repo):
     return load_json(args.content), spec_path, load_json(spec_path), load_base(base_path)
 
 
-def check_content(data, spec, base, repo):
+def code_of(data, args, repo):
+    return Code(repo, None if args.worktree else data["コミット"])
+
+
+def check_content(data, spec, base, code):
     """タスクの中身を、仕様とコードと用語集に照らす。載せるコードを返す"""
     check_tasks(data[TASKS], spec)
     check_reading(data)
@@ -437,11 +436,11 @@ def check_content(data, spec, base, repo):
     check_repeated(steps_of(data))
     for block in blocks_of(data):
         check_units(block)
-        check_whys(block, spec, repo)
+        check_whys(block, spec, code)
     check_overlap([line_range(block["場所"]) for block in blocks_of(data)])
-    code = {value: read_code(value, repo) for value in places_of(data)}
+    shown = {value: read_code(value, code) for value in places_of(data)}
     check_terms(page_texts(data), names_in(base["用語集"]), {line_range(value)[0] for value in places_of(data)})
-    return code
+    return shown
 
 
 def check_only(args, repo):
@@ -452,7 +451,7 @@ def check_only(args, repo):
     if errors:
         return []
     warnings.extend(unchosen_in(spec))
-    check_content(data, spec, base, repo)
+    check_content(data, spec, base, code_of(data, args, repo))
     if not errors:
         lint(data)
     return unanswered_in(spec)
@@ -466,6 +465,7 @@ def main():
     parser.add_argument("--spec", type=Path, help="spec-qa のJSON")
     parser.add_argument("--base", type=Path, help="onboarding のJSONかHTML。省くと .ai/docs/ から探す")
     parser.add_argument("--plan", type=Path, help="plan-impl の plan.json。載せ忘れた場所を探すときだけ使う")
+    parser.add_argument("--worktree", action="store_true", help="「コミット」の時点でなく、今のファイルと照らす。「コミット」が架空の値の見本で使う")
     parser.add_argument("--check", action="store_true", help="HTMLを作らず、問題をJSONで出す")
     args = parser.parse_args()
     repo = args.repo.resolve()
@@ -480,15 +480,17 @@ def main():
     stop_if_errors()
     check_spec(spec)
     stop_if_errors()
-    code = check_content(data, spec, base, repo)
+    code = code_of(data, args, repo)
+    excerpts = check_content(data, spec, base, code)
     stop_if_errors()
 
+    warnings.extend(changed_warnings(code, [line_range(value)[0] for value in places_of(data)]))
     if args.plan:
-        check_plan(data, load_json(args.plan), repo)
+        check_plan(data, load_json(args.plan), code)
     lint(data)
     shown = {key: value for key, value in data.items() if key != "コミット"}
-    marks = {block["場所"]: comment_mark(block["場所"], repo) for block in blocks_of(data)}
-    page = render({**shown, "仕様": shown_spec(spec), "用語集": base["用語集"], "抜き出し": code, "コメントの記号": marks}, spec["機能"])
+    marks = {block["場所"]: comment_mark(block["場所"], code) for block in blocks_of(data)}
+    page = render({**shown, "仕様": shown_spec(spec), "用語集": base["用語集"], "抜き出し": excerpts, "コメントの記号": marks}, spec["機能"])
     args.output.write_text(page, encoding="utf-8")
     used = {name for task in data[TASKS] for name in task["仕様"]}
     record_answers(spec_path, spec, "タスク", used)

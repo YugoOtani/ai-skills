@@ -43,9 +43,11 @@
 
 ```bash
 python3 onboarding/scripts/build.py onboarding/examples/placeholder.json /tmp/o.html
-python3 spec-qa/scripts/build_spec.py spec-qa/examples/spec.json /tmp/s.html --repo spec-qa/examples/repo --base spec-qa/examples/onboarding.json
-python3 taskify/scripts/build_tasks.py taskify/examples/tasks.json /tmp/t.html --repo taskify/examples/repo --spec taskify/examples/spec.json --base taskify/examples/onboarding.json
+python3 spec-qa/scripts/build_spec.py spec-qa/examples/spec.json /tmp/s.html --repo spec-qa/examples/repo --base spec-qa/examples/onboarding.json --worktree
+python3 taskify/scripts/build_tasks.py taskify/examples/tasks.json /tmp/t.html --repo taskify/examples/repo --spec taskify/examples/spec.json --base taskify/examples/onboarding.json --worktree
 ```
+
+`--worktree` は、付属の見本の「コミット」が架空の値なので付ける。
 
 スクリプトの検査は、リポジトリの一番上で `python3 vscode/ai-desk/test/test_scripts.py`。
 

@@ -1,17 +1,17 @@
-"""計画(plan.json)の差分を写しに順に当て、今のコードのどの行に触るかを調べる。リポジトリは変えない"""
-import difflib, re, shutil, subprocess, tempfile
+"""計画(plan.json)の差分を写しに順に当て、もとのコードのどの行に触るかを調べる。リポジトリは変えない"""
+import difflib, re, subprocess, tempfile
 from pathlib import Path
 
 OLD_FILE = re.compile(r"^--- a/(.+?)\t?$", re.M)
-NOT_APPLIED = "差分を今のコードに当てられないので、計画と比べていない。計画のあとでコードが変わっている"
+NOT_APPLIED = "差分を{name}のコードに当てられないので、計画と比べていない。計画とタスクで、もとにしたコードが違う"
 
 
-def copy_files(paths, repo, work):
+def copy_files(paths, code, work):
     for path in paths:
-        source, target = repo / path, work / path
-        if source.is_file() and target.resolve().is_relative_to(work):
+        target = work / path
+        if target.resolve().is_relative_to(work):
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, target)
+            target.write_bytes(code.content(path))
 
 
 def apply_all(patches, work):
@@ -33,14 +33,14 @@ def touched_lines(before, after):
             yield (start + 1, end) if end > start else (max(start, 1), max(start, 1))
 
 
-def places_in_plan(plan, repo):
+def places_in_plan(plan, code):
     """([(ファイル, 開始, 終了)], 調べられなかった理由)。新しく作るファイルは含めない"""
     patches = [step["差分"] for step in plan["手順"]]
-    paths = sorted({path for patch in patches for path in OLD_FILE.findall(patch) if (repo / path).is_file()})
+    paths = sorted({path for patch in patches for path in OLD_FILE.findall(patch) if code.has(path)})
     with tempfile.TemporaryDirectory() as folder:
         work = Path(folder).resolve()
-        copy_files(paths, repo, work)
+        copy_files(paths, code, work)
         if not apply_all(patches, work):
-            return [], NOT_APPLIED
-        found = [(path, start, end) for path in paths for start, end in touched_lines(lines_of(repo / path), lines_of(work / path))]
+            return [], NOT_APPLIED.format(name=code.name)
+        found = [(path, start, end) for path in paths for start, end in touched_lines(code.lines(path), lines_of(work / path))]
     return found, ""

@@ -18,8 +18,8 @@ export async function readCommitted({ work, revision, file }: CommittedFile): Pr
   const { stdout: listed } = await runFile("git", ["-C", work, "ls-tree", "--name-only", revision, "--", file]);
   if (!listed.trim()) return "";
 
-  // コミットの時点の、ファイルの中身を読む
-  const { stdout } = await runFile("git", ["-C", work, "show", `${revision}:${file}`], { maxBuffer: MAX_FILE_BYTES });
+  // コミットの時点の、ファイルの中身を読む。./ を付けて、Gitの一番上からでなく、work のフォルダから探す
+  const { stdout } = await runFile("git", ["-C", work, "show", `${revision}:./${file}`], { maxBuffer: MAX_FILE_BYTES });
   return stdout;
 }
 

@@ -4,8 +4,10 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import { remarksOf, within } from "../src/domain/code/codeRemarks";
+import { readCommitted } from "../src/domain/code/committedFile";
 import { findBlock, LineMap } from "../src/domain/code/lineMap";
 import { codePlaceOf, KeptNote, notesOn, readNotes, removeNote } from "../src/domain/comments/keptNoteFile";
+import { git } from "./sampleRepository";
 
 const note = (場所: string, 文 = "文"): KeptNote => ({ 場所, 文, 問い: "どういうこと？", 答え: "答え" });
 const lines = (text: string): string[] => text.split(" ");
@@ -102,4 +104,18 @@ test("同じ説明は1回だけ。違う説明は全部残す", () => {
   assert.deepEqual(kindsIn("a.py", 1, 3), ["注意", "what", "例", "why", "why"]);
   assert.deepEqual(kindsIn("a.py", 2, 3), ["注意"]);
   assert.deepEqual(kindsIn("b.py", 1, 3), ["注意"]);
+});
+
+test("リポジトリがGitの一番上より下のフォルダでも、コミットの時点のファイルを読む", async (t) => {
+  const top = fs.mkdtempSync(path.join(os.tmpdir(), "ai-desk-"));
+  t.after(() => fs.rmSync(top, { recursive: true, force: true }));
+  const work = path.join(top, "packages/a");
+  fs.mkdirSync(path.join(work, "src"), { recursive: true });
+  fs.writeFileSync(path.join(work, "src/a.py"), "x = 1\n");
+  git(top, "init", "-q");
+  git(top, "add", "-A");
+  git(top, "commit", "-qm", "始め");
+  fs.writeFileSync(path.join(work, "src/a.py"), "x = 2\n");
+  assert.equal(await readCommitted({ work, revision: "HEAD", file: "src/a.py" }), "x = 1\n");
+  assert.equal(await readCommitted({ work, revision: "HEAD", file: "src/ない.py" }), "");
 });

@@ -1,29 +1,17 @@
 import * as assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { test, TestContext } from "node:test";
 import { ArtifactStore } from "../src/domain/artifacts/artifactStore";
 import { excludeAiFolder } from "../src/domain/artifacts/gitExclude";
 import { hasUnread, pageRows, rowsOf, ScreenRow } from "../src/domain/artifacts/screenStatus";
 import { readJson, writeJson } from "../src/domain/shared/jsonFile";
+import { FEATURE, sampleStore, SKILLS } from "./sampleRepository";
 
-const SKILLS = path.resolve(__dirname, "../../../../plugins/my-skills/skills");
-const EXAMPLES = path.join(SKILLS, "taskify/examples");
-const FEATURE = "見本";
-
-/** 付属の見本を .ai/ に並べたリポジトリ */
 function sample(t: TestContext): { store: ArtifactStore; ai: (...parts: string[]) => string } {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ai-desk-")));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  fs.cpSync(path.join(EXAMPLES, "repo"), root, { recursive: true });
-  const store = new ArtifactStore(root, { python: "python3", skills: SKILLS });
-  const ai = (...parts: string[]) => store.files.inAi(...parts);
-  writeJson(ai("docs/onboarding.json"), readJson(path.join(EXAMPLES, "onboarding.json")));
-  writeJson(ai(`docs/specs/${FEATURE}.json`), readJson(path.join(EXAMPLES, "spec.json")));
-  writeJson(ai(`docs/tasks/${FEATURE}.json`), readJson(path.join(EXAMPLES, "tasks.json")));
-  return { store, ai };
+  const store = sampleStore(t);
+  return { store, ai: (...parts) => store.files.inAi(...parts) };
 }
 
 function change(file: string, edit: (data: any) => void): void {
@@ -100,6 +88,19 @@ test("仕様が壊れても、taskify の画面には問題を付けない", asy
   assert.deepEqual(row(store, "既存の処理").status.problems, []);
 });
 
+test("載せたファイルの行がずれても、ファイルが消えても、読み込み直した画面に中身が出る", async (t) => {
+  const { store } = sample(t);
+  const file = path.join(store.root, "src/module_a/file_a1.py");
+  const changes = [() => fs.writeFileSync(file, `# 足した行\n# もう1行\n${fs.readFileSync(file, "utf8")}`), () => fs.rmSync(file)];
+  for (const changeCode of changes) {
+    changeCode();
+    const reopened = new ArtifactStore(store.root, { python: "python3", skills: SKILLS });
+    await reopened.loadAll(FEATURE);
+    assert.deepEqual(rows(reopened).flatMap((x) => x.status.problems), []);
+    assert.ok(reopened.feature(FEATURE)!.sources.タスク.data);
+  }
+});
+
 test("スキルが見つからないときは、理由が問題として出る", async (t) => {
   const { store } = sample(t);
   const broken = new ArtifactStore(store.root, { python: "python3", skills: "/ない場所" });
@@ -150,6 +151,7 @@ test("片付けと解説の記録は、ほかの記録を消さない", async (t
 
 test(".ai/ を1回だけ除外に足し、すでに無視されていれば足さない", async (t) => {
   const { store } = sample(t);
+  fs.rmSync(path.join(store.root, ".git"), { recursive: true });
   await excludeAiFolder(store.root); // Gitのリポジトリでなければ何もしない
   execFileSync("git", ["init", "-q"], { cwd: store.root });
   await excludeAiFolder(store.root);

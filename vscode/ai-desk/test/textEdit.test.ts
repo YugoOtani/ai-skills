@@ -4,24 +4,15 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test, TestContext } from "node:test";
-import { ArtifactStore } from "../src/domain/artifacts/artifactStore";
 import { Children, SCREENS } from "../src/domain/artifacts/screenCatalog";
 import { rowsOf } from "../src/domain/artifacts/screenStatus";
 import { EditTarget, saveEdit } from "../src/domain/editing/textEdit";
 import { applyChange, itemAt, TextPath } from "../src/domain/editing/textPath";
 import { readJson, writeJson } from "../src/domain/shared/jsonFile";
-
-const SKILLS = path.resolve(__dirname, "../../../../plugins/my-skills/skills");
-const EXAMPLES = path.join(SKILLS, "taskify/examples");
-const FEATURE = "見本";
+import { FEATURE, git, sampleStore, SKILLS } from "./sampleRepository";
 
 async function sample(t: TestContext) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ai-desk-")));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  fs.cpSync(path.join(EXAMPLES, "repo"), root, { recursive: true });
-  const store = new ArtifactStore(root, { python: "python3", skills: SKILLS });
-  const files: [string, string][] = [["onboarding", store.files.onboardingFile], ["spec", store.files.specFile(FEATURE)], ["tasks", store.files.tasksFile(FEATURE)]];
-  files.forEach(([name, file]) => writeJson(file, readJson(path.join(EXAMPLES, `${name}.json`))));
+  const store = sampleStore(t);
   await store.loadAll();
   return { store, spec: readJson(store.files.specFile(FEATURE)), tasks: readJson(store.files.tasksFile(FEATURE)) };
 }
@@ -130,11 +121,7 @@ test("計画の例とwhyを直すと、それぞれのもとのファイルと p
   const { root } = store;
   const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ai-desk-work-")));
   t.after(() => fs.rmSync(work, { recursive: true, force: true }));
-  const git = (folder: string, ...args: string[]) => execFileSync("git", ["-C", folder, "-c", "user.name=t", "-c", "user.email=t@localhost", ...args]);
   const plan = (...args: string[]) => execFileSync("python3", ["-B", path.join(SKILLS, "plan-impl/scripts/plan.py"), ...args]);
-  git(root, "init", "-q");
-  git(root, "add", "src");
-  git(root, "commit", "-qm", "始め");
   const copied = path.join(work, "copy");
   plan("start", copied, "--repo", root);
   git(copied, "switch", "-q", "plan-steps");

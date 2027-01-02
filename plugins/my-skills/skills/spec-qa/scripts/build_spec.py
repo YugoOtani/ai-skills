@@ -6,12 +6,14 @@
   build_spec.py 仕様.json 仕様.html --repo リポジトリ [--base onboardingのJSONかHTML]
   build_spec.py 仕様.json 仕様.html --repo リポジトリ --serve    テスト観点を画面で選び、JSONに保存する
   build_spec.py 仕様.json --check --repo リポジトリ    HTMLを作らず、問題と答えのない問いをJSONで出す
-  build_spec.py 仕様.json --affected Q3    Q3の答えを変えたときに見直すものを出す"""
+  build_spec.py 仕様.json --affected Q3    Q3の答えを変えたときに見直すものを出す
+根拠の行番号は、仕様.json の「コミット」の時点のコードと照らす。--worktree を付けると、今のファイルと照らす(「コミット」が架空の値の見本のため)"""
 import argparse, html, json, re, sys
 from pathlib import Path
 
 from based_on import record_answers
 from choose import serve
+from committed_code import Code, changed_warnings
 
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
 LINT = json.loads((ASSETS / "lint.json").read_text(encoding="utf-8"))
@@ -227,15 +229,14 @@ def lint_words(texts, terms):
     warnings.extend(f"{where}: 「{word}」が用語集にない。広く使う語か、問いで意味を決めた語なら残す。それ以外は言い換えるか、意味を決める問いを作る" for word, where in unknown.items())
 
 
-def check_place(value, repo):
+def check_place(value, code):
     path, start, end = PLACE.match(value).groups()
-    target = (repo / path).resolve()
-    if not target.is_relative_to(repo) or not target.is_file():
-        errors.append(f"根拠: {path} がない")
+    if not code.has(path):
+        errors.append(f"根拠: {path} が、{code.name}にない")
         return
-    total = len(target.read_text(encoding="utf-8", errors="replace").splitlines())
+    total = len(code.lines(path))
     if not 1 <= int(start) <= int(end) <= total:
-        errors.append(f"根拠: {value} の行がない(全{total}行)")
+        errors.append(f"根拠: {value} の行が、{code.name}にない(全{total}行)")
 
 
 # ---- 警告 ----
@@ -315,14 +316,19 @@ def unchosen(data):
     return [n for n, x in enumerate(data["テスト観点"], 1) if "選択肢" in x and "選んだ案" not in x]
 
 
-def load_checked(content, repo, glossary, allow_unanswered=False):
+def code_of(data, args):
+    return Code(args.repo.resolve(), None if args.worktree else data["コミット"])
+
+
+def load_checked(args, glossary, allow_unanswered=False):
     """読み込んで検査する。問題は errors と warnings に入る"""
     errors.clear()
     warnings.clear()
-    data = json.loads(content.read_text(encoding="utf-8"))
+    data = json.loads(args.content.read_text(encoding="utf-8"))
     STRUCTURE(data, "全体")
     if errors:
         return data
+    code = code_of(data, args)
     check_questions(questions_of(data))
     if not allow_unanswered:
         check_answered(questions_of(data))
@@ -330,17 +336,17 @@ def load_checked(content, repo, glossary, allow_unanswered=False):
     texts = list(texts_of(data))
     check_inner_names(texts, names_in(glossary.get(CODE_NAMES, [])))
     for value in evidence_of(data):
-        check_place(value, repo)
+        check_place(value, code)
     if not errors:
         lint_words(texts, names_in(row for kind, rows in glossary.items() if kind != CODE_NAMES for row in rows))
         lint(data)
     return data
 
 
-def check_only(content, repo, base):
+def check_only(args):
     """答えのない問いの番号を返す。質問している途中なので、エラーにしない"""
-    glossary = load_glossary(find_base(base, repo))
-    data = load_checked(content, repo, glossary, allow_unanswered=True)
+    glossary = load_glossary(find_base(args.base, args.repo.resolve()))
+    data = load_checked(args, glossary, allow_unanswered=True)
     return [] if errors else [q["番号"] for q in unanswered_of(questions_of(data))]
 
 
@@ -351,6 +357,7 @@ def main():
     parser.add_argument("--repo", type=Path)
     parser.add_argument("--base", type=Path, help="onboarding のJSONかHTML。省くと .ai/docs/ から探す")
     parser.add_argument("--serve", action="store_true")
+    parser.add_argument("--worktree", action="store_true", help="「コミット」の時点でなく、今のファイルと照らす。「コミット」が架空の値の見本で使う")
     parser.add_argument("--check", action="store_true", help="HTMLを作らず、問題をJSONで出す")
     parser.add_argument("--affected", metavar="Q番号")
     args = parser.parse_args()
@@ -366,18 +373,18 @@ def main():
     if args.check:
         if not args.repo:
             parser.error("検査には --repo が要る")
-        print_check(lambda: check_only(args.content, args.repo.resolve(), args.base))
+        print_check(lambda: check_only(args))
     if not args.output or not args.repo:
         parser.error("HTMLを作るには、出力先と --repo が要る")
-    repo = args.repo.resolve()
-    glossary = load_glossary(find_base(args.base, repo))
-    data = load_checked(args.content, repo, glossary)
+    glossary = load_glossary(find_base(args.base, args.repo.resolve()))
+    data = load_checked(args, glossary)
     stop_if_errors()
+    warnings.extend(changed_warnings(code_of(data, args), [PLACE.match(value)[1] for value in evidence_of(data)]))
     if warnings:
         print(f"警告 {len(warnings)}件:", *(f"- {w}" for w in warnings), sep="\n")
     if args.serve:
         serve(args.content, lambda data, token: render(data, glossary, token))
-        data = load_checked(args.content, repo, glossary)
+        data = load_checked(args, glossary)
         stop_if_errors()
     args.output.write_text(render(data, glossary), encoding="utf-8")
     used = {name for test in data["テスト観点"] for name in test["もと"]}

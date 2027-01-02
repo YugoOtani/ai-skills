@@ -23,6 +23,13 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def git(folder, *args):
+    done = run("git", "-C", folder, "-c", "user.name=t", "-c", "user.email=t@localhost", *args)
+    if done.returncode:
+        raise AssertionError(done.stderr)
+    return done.stdout.strip()
+
+
 def write(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
@@ -37,31 +44,45 @@ class InTemporaryFolder(unittest.TestCase):
 
 
 class InDocuments(InTemporaryFolder):
-    """.ai/ の決まった置き場に、見本を並べる"""
+    """.ai/ の決まった置き場に、見本を並べる。見本のコードはコミットし、その番号をJSONに入れる"""
+    FOLDER = "."  # Gitの一番上から見た、見本のリポジトリの場所
 
     def setUp(self):
         super().setUp()
+        git_root, self.repo = self.repo, (self.repo / self.FOLDER).resolve()
         shutil.copytree(SKILLS / "taskify/examples/repo", self.repo)
+        git(git_root, "init", "-q")
+        git(git_root, "add", "-A")
+        git(git_root, "commit", "-qm", "見本")
+        self.commit = git(git_root, "rev-parse", "--short", "HEAD")
         docs = self.repo / ".ai/docs"
         self.base, self.spec = docs / "onboarding.json", docs / f"specs/{FEATURE}.json"
         self.tasks, self.note = docs / f"tasks/{FEATURE}.json", self.repo / f".ai/ui/based-on/{FEATURE}.json"
         write(self.base, read(SKILLS / "taskify/examples/onboarding.json"))
-        write(self.spec, read(SKILLS / "taskify/examples/spec.json"))
-        write(self.tasks, read(SKILLS / "taskify/examples/tasks.json"))
+        write(self.spec, {**read(SKILLS / "taskify/examples/spec.json"), "コミット": self.commit})
+        write(self.tasks, {**read(SKILLS / "taskify/examples/tasks.json"), "コミット": self.commit})
 
     def change(self, path, edit):
         data = read(path)
         edit(data)
         write(path, data)
 
-
-class CheckAndNotes(InDocuments):
-    def check(self, script, content):
-        done = python(script, content, "--check", "--repo", self.repo)
+    def check(self, script, content, *options):
+        done = python(script, content, "--check", "--repo", self.repo, *options)
         self.assertEqual(done.stderr, "")
         result = json.loads(done.stdout)
         self.assertEqual(done.returncode, 1 if result["エラー"] else 0)
         return result
+
+    def build(self, script, content, *options):
+        """(画面の文, HTML)"""
+        page = content.with_suffix(".html")
+        done = python(script, content, page, "--repo", self.repo, *options)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        return done.stdout, page.read_text(encoding="utf-8")
+
+
+class CheckAndNotes(InDocuments):
 
     def leave_open(self, data):
         question = data["仕様"][-1]
@@ -150,9 +171,89 @@ class CheckAndNotes(InDocuments):
 
     def test_example_build_leaves_no_notes(self):
         examples = SKILLS / "spec-qa/examples"
-        python(SPEC_QA, examples / "spec.json", self.folder / "s.html", "--repo", examples / "repo", "--base", examples / "onboarding.json")
+        python(SPEC_QA, examples / "spec.json", self.folder / "s.html", "--repo", examples / "repo", "--base", examples / "onboarding.json", "--worktree")
         self.assertTrue((self.folder / "s.html").exists())
         self.assertEqual(list(examples.rglob("based-on")), [])
+
+
+class PlacesInCommit(InDocuments):
+    """場所と根拠の行番号は、「コミット」の時点のもの。あとでコードが変わっても、検査もビルドも通る"""
+    FILE = "src/module_a/file_a1.py"
+    CHANGED = "の時点と今とで、ファイルの中身が違う"
+
+    def shift(self):
+        path = self.repo / self.FILE
+        path.write_text("# 足した行\n# もう1行\n" + path.read_text(encoding="utf-8"), encoding="utf-8")
+
+    def remove(self):
+        (self.repo / self.FILE).unlink()
+
+    def assert_passes(self):
+        for script, path in ((SPEC_QA, self.spec), (TASKIFY, self.tasks)):
+            result = self.check(script, path)
+            self.assertEqual(result["エラー"], [], script)
+            self.assertNotIn(self.CHANGED, "".join(result["警告"]))
+
+    def test_changed_files_pass(self):
+        for change in (self.shift, self.remove):
+            change()
+            self.assert_passes()
+
+    def test_pages_show_the_committed_code(self):
+        before = [self.build(script, path) for script, path in ((SPEC_QA, self.spec), (TASKIFY, self.tasks))]
+        self.assertFalse(any(self.CHANGED in shown for shown, _ in before))
+        for change in (self.shift, self.remove):
+            change()
+            after = [self.build(script, path) for script, path in ((SPEC_QA, self.spec), (TASKIFY, self.tasks))]
+            self.assertEqual([page for _, page in after], [page for _, page in before])
+            for shown, _ in after:
+                self.assertEqual(shown.count(self.CHANGED), 1, shown)
+                self.assertIn(self.FILE, shown)
+
+    def test_desk_builds_after_the_code_changed(self):
+        self.shift()
+        for kind in ("仕様", "タスク"):
+            done = run(sys.executable, "-B", DESK, "build", FEATURE, kind, cwd=self.repo)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def test_places_outside_the_commit_are_errors(self):
+        """まだコミットしていないファイル、ない行、リポジトリの外、フォルダ"""
+        (self.repo / "src/new.py").write_text("x = 1\n", encoding="utf-8")
+        for place in ("src/new.py:1-1", f"{self.FILE}:1-999", "../repo/src/module_b/types.py:1-1", "src:1-1"):
+            self.change(self.tasks, lambda data: data["壊しやすいところ"][0].update({"場所": place}))
+            self.change(self.spec, lambda data: next(q for q in data["仕様"] if "根拠" in q).update({"根拠": place}))
+            for script, path in ((SPEC_QA, self.spec), (TASKIFY, self.tasks)):
+                found = self.check(script, path)["エラー"]
+                self.assertEqual(len(found), 1, (place, found))
+                self.assertIn(place.rsplit(":", 1)[0], found[0])
+
+    def test_worktree_option_reads_the_files_of_today(self):
+        for path in (self.spec, self.tasks):
+            self.change(path, lambda data: data.update({"コミット": "abc1234"}))
+        for script, path in ((SPEC_QA, self.spec), (TASKIFY, self.tasks)):
+            self.assertEqual(self.check(script, path, "--worktree")["エラー"], [])
+            self.assertNotIn(self.CHANGED, self.build(script, path, "--worktree")[0])
+        self.remove()
+        for script, path in ((SPEC_QA, self.spec), (TASKIFY, self.tasks)):
+            self.assertTrue(self.check(script, path, "--worktree")["エラー"])
+
+    def test_plan_is_compared_at_the_commit(self):
+        """計画の差分は、行がずれた今のファイルでなく、「コミット」の時点のファイルに当てる"""
+        path = self.repo / "src/module_c/file_c1.py"
+        original = path.read_text(encoding="utf-8")
+        path.write_text(original.replace(original.splitlines()[0], "changed = 1", 1), encoding="utf-8")
+        patch = run("git", "-C", self.repo, "diff", "--relative").stdout
+        plan = self.folder / "plan.json"
+        write(plan, {"手順": [{"差分": patch}]})
+        for text in (original, "# 足した行\n" * 30 + original, "まったく違う\n"):
+            path.write_text(text, encoding="utf-8")
+            shown, _ = self.build(TASKIFY, self.tasks, "--plan", plan)
+            self.assertIn("計画だけが触る場所: src/module_c/file_c1.py:1-1。", shown)
+
+
+class PlacesInCommitBelowRoot(PlacesInCommit):
+    """リポジトリが、Gitの一番上より下のフォルダにあるとき"""
+    FOLDER = "packages/見本"
 
 
 class ReviewPlan(InTemporaryFolder):
@@ -422,6 +523,10 @@ size = 1;""")
 
 
 class SharedFile(unittest.TestCase):
+    def test_committed_code_is_the_same_everywhere(self):
+        copies = [(SKILLS / name / "scripts/committed_code.py").read_bytes() for name in ("spec-qa", "taskify")]
+        self.assertEqual(len(set(copies)), 1)
+
     def test_why_lines_are_the_same_everywhere(self):
         copies = [(SKILLS / name / "scripts/why_lines.py").read_bytes() for name in ("taskify", "plan-impl")]
         self.assertEqual(len(set(copies)), 1)
