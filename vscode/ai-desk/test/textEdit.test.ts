@@ -3,12 +3,12 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test, TestContext } from "node:test";
-import { EditTarget, saveEdit } from "../src/edit";
-import { readJson, writeJson } from "../src/record";
-import { Children, SCREENS } from "../src/screens";
-import { rowsOf } from "../src/status";
-import { Store } from "../src/store";
-import { applyChange, itemAt, TextPath } from "../src/textPath";
+import { ArtifactStore } from "../src/domain/artifacts/artifactStore";
+import { Children, SCREENS } from "../src/domain/artifacts/screenCatalog";
+import { rowsOf } from "../src/domain/artifacts/screenStatus";
+import { EditTarget, saveEdit } from "../src/domain/editing/textEdit";
+import { applyChange, itemAt, TextPath } from "../src/domain/editing/textPath";
+import { readJson, writeJson } from "../src/domain/shared/jsonFile";
 
 const SKILLS = path.resolve(__dirname, "../../../../plugins/my-skills/skills");
 const EXAMPLES = path.join(SKILLS, "taskify/examples");
@@ -18,11 +18,11 @@ async function sample(t: TestContext) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ai-desk-")));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   fs.cpSync(path.join(EXAMPLES, "repo"), root, { recursive: true });
-  const store = new Store(root, { python: "python3", skills: SKILLS });
-  const files: [string, string][] = [["onboarding", store.onboardingFile], ["spec", store.specFile(FEATURE)], ["tasks", store.tasksFile(FEATURE)]];
+  const store = new ArtifactStore(root, { python: "python3", skills: SKILLS });
+  const files: [string, string][] = [["onboarding", store.files.onboardingFile], ["spec", store.files.specFile(FEATURE)], ["tasks", store.files.tasksFile(FEATURE)]];
   files.forEach(([name, file]) => writeJson(file, readJson(path.join(EXAMPLES, `${name}.json`))));
   await store.loadAll();
-  return { store, spec: readJson(store.specFile(FEATURE)), tasks: readJson(store.tasksFile(FEATURE)) };
+  return { store, spec: readJson(store.files.specFile(FEATURE)), tasks: readJson(store.files.tasksFile(FEATURE)) };
 }
 
 const onSpec: EditTarget = { source: "仕様", feature: FEATURE, screen: "仕様" };
@@ -50,15 +50,15 @@ test("目印ごとなくなった文は、ほかの文を書き換えずに知�
 
 test("答えを直すと、JSONとHTMLが変わり、控えは変わらず、自分で直した画面は未読にならない", async (t) => {
   const { store, spec } = await sample(t);
-  const basedOn = store.inAi("ui/based-on", `${FEATURE}.json`);
+  const basedOn = store.files.inAi("ui/based-on", `${FEATURE}.json`);
   writeJson(basedOn, { テスト観点: { Q1: spec.仕様[0].答え } });
   const contentOf = (data: any) => SCREENS[0].contentOf(data);
   store.record.markSeen(FEATURE, "仕様", contentOf(spec));
-  writeJson(store.commentsFile(FEATURE), [{ 番号: 1, 場所: { 画面: "仕様", キー: "Q1", 文: spec.仕様[0].答え }, やりとり: [{ だれ: "本人", 文: "直して" }], 状態: "未対応" }]);
+  writeJson(store.files.commentsFile(FEATURE), [{ 番号: 1, 場所: { 画面: "仕様", キー: "Q1", 文: spec.仕様[0].答え }, やりとり: [{ だれ: "本人", 文: "直して" }], 状態: "未対応" }]);
   const outcome = await saveEdit(store, onSpec, { paths: [answerPath(spec, 0)], before: spec.仕様[0].答え, after: " 自分で決めた答え\n" });
   assert.deepEqual(outcome, { kind: "保存した" });
-  assert.equal(readJson(store.specFile(FEATURE)).仕様[0].答え, "自分で決めた答え");
-  assert.match(fs.readFileSync(store.specFile(FEATURE).replace(".json", ".html"), "utf8"), /自分で決めた答え/);
+  assert.equal(readJson(store.files.specFile(FEATURE)).仕様[0].答え, "自分で決めた答え");
+  assert.match(fs.readFileSync(store.files.specFile(FEATURE).replace(".json", ".html"), "utf8"), /自分で決めた答え/);
   assert.equal(store.commentsOf(FEATURE)[0].場所.文, "自分で決めた答え");
   await store.load(FEATURE);
   const rows = rowsOf(store.feature(FEATURE)!, store.record.read());
@@ -70,7 +70,7 @@ test("テスト観点を直すと、受け持つタスクの文も変わる", as
   const before = spec.テスト観点[0].観点;
   const outcome = await saveEdit(store, onTests, { paths: [["テスト観点", itemAt(0, spec.テスト観点[0]), "観点"]], before, after: "別の言い方の観点" });
   assert.deepEqual(outcome, { kind: "保存した" });
-  const viewpoints = readJson(store.tasksFile(FEATURE)).タスク.flatMap((task: any) => task.テスト観点);
+  const viewpoints = readJson(store.files.tasksFile(FEATURE)).タスク.flatMap((task: any) => task.テスト観点);
   assert.ok(viewpoints.includes("別の言い方の観点") && !viewpoints.includes(before));
   await store.load(FEATURE);
   assert.deepEqual(store.feature(FEATURE)!.sources.タスク.problems, []);
@@ -83,13 +83,13 @@ test("選んだ案の名前を直すと、選んだ案も同じ名前になる",
   const order = viewpoint.選択肢.findIndex(([name]: [string]) => name === viewpoint.選んだ案);
   const paths: TextPath[] = [["テスト観点", itemAt(index, viewpoint, "観点"), "選択肢", itemAt(order, viewpoint.選択肢[order], 1), 0]];
   assert.deepEqual(await saveEdit(store, onTests, { paths, before: viewpoint.選んだ案, after: "新しい案" }), { kind: "保存した" });
-  const saved = readJson(store.specFile(FEATURE)).テスト観点[index];
+  const saved = readJson(store.files.specFile(FEATURE)).テスト観点[index];
   assert.deepEqual([saved.選んだ案, saved.選択肢[order][0]], ["新しい案", "新しい案"]);
 });
 
 test("検査に通らないときと、ほかで変わっていたときは、ファイルを変えない", async (t) => {
   const { store, spec, tasks } = await sample(t);
-  const text = () => [store.specFile(FEATURE), store.tasksFile(FEATURE)].map((file) => fs.readFileSync(file, "utf8"));
+  const text = () => [store.files.specFile(FEATURE), store.files.tasksFile(FEATURE)].map((file) => fs.readFileSync(file, "utf8"));
   const before = text();
   const knowledge: TextPath = ["前提知識", itemAt(0, tasks.前提知識[0], "問い"), "答え"];
   const refused = await saveEdit(store, { source: "タスク", feature: FEATURE, screen: "前提知識" }, { paths: [knowledge], before: tasks.前提知識[0].答え, after: "[[用語集にない語]] を使う" });
@@ -103,9 +103,9 @@ test("検査に通らないときと、ほかで変わっていたときは、�
 test("未決の問いが残っていても、ほかの答えは直せる", async (t) => {
   const { store, spec } = await sample(t);
   const undecided = { ...spec, 仕様: [...spec.仕様, { 番号: "Q99", 問い: "まだ決めていないこと", 決め方: "未決", 選択肢: [["案1", "説明1"], ["案2", "説明2"]] }] };
-  writeJson(store.specFile(FEATURE), undecided);
+  writeJson(store.files.specFile(FEATURE), undecided);
   assert.deepEqual(await saveEdit(store, onSpec, { paths: [answerPath(spec, 0)], before: spec.仕様[0].答え, after: "途中で直した" }), { kind: "保存した" });
-  assert.equal(readJson(store.specFile(FEATURE)).仕様[0].答え, "途中で直した");
+  assert.equal(readJson(store.files.specFile(FEATURE)).仕様[0].答え, "途中で直した");
 });
 
 test("まだ見ていない場面は、図の文を直しても未読のまま", async (t) => {

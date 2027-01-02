@@ -1,7 +1,7 @@
 import * as assert from "node:assert/strict";
 import { test } from "node:test";
-import { detailOf, labelOf, listedComments, namesToSend, placeLabel } from "../src/commentList";
-import { Comment, CommentPlace } from "../src/comments";
+import { Comment, CommentPlace } from "../src/domain/comments/commentFile";
+import { commentDetail, commentLabel, listedComments, namesToSend, placeLabel } from "../src/domain/comments/commentList";
 
 const talkOf = (...lines: [string, string][]) => lines.map(([だれ, 文]) => ({ だれ, 文 }));
 const comment = (番号: number, 状態 = "未対応", 場所: CommentPlace = { 画面: "仕様", キー: "Q1", 文: "文" }): Comment => ({ 番号, 場所, やりとり: talkOf(["本人", "直して"]), 状態 });
@@ -17,8 +17,8 @@ test("未対応を上に並べ、その中は渡した名前の順。送るの�
 test("行には、本人が最後に書いた文を1行で出す", () => {
   const talk = talkOf(["本人", "直して"], ["AI", "直しました"], ["本人", "まだ\n違う"], ["AI", "もう一度直しました"]);
   const replied = { ...comment(1, "返事あり"), やりとり: talk };
-  assert.equal(labelOf(replied), "まだ 違う");
-  assert.equal(detailOf(replied), "仕様 Q1\n\n文\n\n本人: 直して\n\nAI: 直しました\n\n本人: まだ\n違う\n\nAI: もう一度直しました");
+  assert.equal(commentLabel(replied), "まだ 違う");
+  assert.equal(commentDetail(replied), "仕様 Q1\n\n文\n\n本人: 直して\n\nAI: 直しました\n\n本人: まだ\n違う\n\nAI: もう一度直しました");
 });
 
 test("場所は短く出す。断片の印は、読めないので出さない", () => {

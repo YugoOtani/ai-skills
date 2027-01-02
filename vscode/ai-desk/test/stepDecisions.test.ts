@@ -3,10 +3,10 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
-import { addComment, Comment, readComments } from "../src/comments";
-import { basesOf, cancelRejection, commentsInPlan, decisionOf, rejectStep } from "../src/decisions";
-import { LineMap } from "../src/lineMap";
-import { PlanView, Step } from "../src/plan";
+import { LineMap } from "../src/domain/code/lineMap";
+import { addComment, Comment, readComments } from "../src/domain/comments/commentFile";
+import { PlanView, Step } from "../src/domain/plan/planView";
+import { basesOf, cancelRejection, commentsInPlan, decisionOf, rejectStep } from "../src/domain/plan/stepDecisions";
 
 const KEYS = ["aaaaaaaaaaaa", "bbbbbbbbbbbb"];
 const step = (番号: number, 印: string): Step => ({ 番号, 印, 変更内容: `変更${番号}`, まとまり: "正常", コミット: "", 仕様: [], 前提: [], 文: [], ファイル: [] });

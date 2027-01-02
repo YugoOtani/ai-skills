@@ -3,9 +3,9 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
-import { codePlaceOf, KeptNote, notesOn, readNotes, removeNote } from "../src/keptNotes";
-import { findBlock, LineMap } from "../src/lineMap";
-import { remarksOf, within } from "../src/remarks";
+import { remarksOf, within } from "../src/domain/code/codeRemarks";
+import { findBlock, LineMap } from "../src/domain/code/lineMap";
+import { codePlaceOf, KeptNote, notesOn, readNotes, removeNote } from "../src/domain/comments/keptNoteFile";
 
 const note = (場所: string, 文 = "文"): KeptNote => ({ 場所, 文, 問い: "どういうこと？", 答え: "答え" });
 const lines = (text: string): string[] => text.split(" ");

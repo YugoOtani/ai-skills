@@ -4,22 +4,22 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test, TestContext } from "node:test";
-import { excludeAiFolder } from "../src/exclude";
-import { readJson, writeJson } from "../src/record";
-import { hasUnread, pageRows, Row, rowsOf } from "../src/status";
-import { Store } from "../src/store";
+import { ArtifactStore } from "../src/domain/artifacts/artifactStore";
+import { excludeAiFolder } from "../src/domain/artifacts/gitExclude";
+import { hasUnread, pageRows, rowsOf, ScreenRow } from "../src/domain/artifacts/screenStatus";
+import { readJson, writeJson } from "../src/domain/shared/jsonFile";
 
 const SKILLS = path.resolve(__dirname, "../../../../plugins/my-skills/skills");
 const EXAMPLES = path.join(SKILLS, "taskify/examples");
 const FEATURE = "見本";
 
 /** 付属の見本を .ai/ に並べたリポジトリ */
-function sample(t: TestContext): { store: Store; ai: (...parts: string[]) => string } {
+function sample(t: TestContext): { store: ArtifactStore; ai: (...parts: string[]) => string } {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ai-desk-")));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   fs.cpSync(path.join(EXAMPLES, "repo"), root, { recursive: true });
-  const store = new Store(root, { python: "python3", skills: SKILLS });
-  const ai = (...parts: string[]) => store.inAi(...parts);
+  const store = new ArtifactStore(root, { python: "python3", skills: SKILLS });
+  const ai = (...parts: string[]) => store.files.inAi(...parts);
   writeJson(ai("docs/onboarding.json"), readJson(path.join(EXAMPLES, "onboarding.json")));
   writeJson(ai(`docs/specs/${FEATURE}.json`), readJson(path.join(EXAMPLES, "spec.json")));
   writeJson(ai(`docs/tasks/${FEATURE}.json`), readJson(path.join(EXAMPLES, "tasks.json")));
@@ -32,8 +32,8 @@ function change(file: string, edit: (data: any) => void): void {
   writeJson(file, data);
 }
 
-const rows = (store: Store): Row[] => rowsOf(store.feature(FEATURE)!, store.record.read());
-const row = (store: Store, name: string): Row => rows(store).find((candidate) => candidate.screen.name === name)!;
+const rows = (store: ArtifactStore): ScreenRow[] => rowsOf(store.feature(FEATURE)!, store.record.read());
+const row = (store: ArtifactStore, name: string): ScreenRow => rows(store).find((candidate) => candidate.screen.name === name)!;
 
 test("見本を読むと、計画だけが未作成で、ほかは未読になる", async (t) => {
   const { store } = sample(t);
@@ -102,7 +102,7 @@ test("仕様が壊れても、taskify の画面には問題を付けない", asy
 
 test("スキルが見つからないときは、理由が問題として出る", async (t) => {
   const { store } = sample(t);
-  const broken = new Store(store.root, { python: "python3", skills: "/ない場所" });
+  const broken = new ArtifactStore(store.root, { python: "python3", skills: "/ない場所" });
   await broken.loadAll();
   assert.match(row(broken, "仕様").status.problems[0], /ない場所/);
 });
@@ -119,14 +119,14 @@ test("計画は、番号が一番大きいものを同じ機能として扱う",
   const { store, ai } = sample(t);
   for (const name of [FEATURE, `${FEATURE}-2`, `${FEATURE}-10`, "別の機能-3"]) writeJson(ai("plans", name, "plan.json"), {});
   assert.deepEqual([...store.names].sort(), ["別の機能", FEATURE].sort());
-  assert.equal(store.newestPlan(FEATURE), ai("plans", `${FEATURE}-10`));
+  assert.equal(store.files.newestPlan(FEATURE), ai("plans", `${FEATURE}-10`));
   writeJson(ai(`docs/specs/${FEATURE}-2.json`), {});
   assert.ok(store.names.includes(`${FEATURE}-2`));
 });
 
 test("変わったファイルから、読み直すものが決まる", (t) => {
   const { store, ai } = sample(t);
-  const kindOf = (file: string) => store.changeOf(ai(file));
+  const kindOf = (file: string) => store.files.changeOf(ai(file));
   assert.deepEqual(kindOf(`docs/specs/${FEATURE}.json`), { kind: "機能", name: FEATURE });
   assert.deepEqual(kindOf(`plans/${FEATURE}-2/plan.json`), { kind: "機能", name: FEATURE });
   assert.deepEqual(kindOf(`plans/${FEATURE}`), { kind: "機能", name: FEATURE });

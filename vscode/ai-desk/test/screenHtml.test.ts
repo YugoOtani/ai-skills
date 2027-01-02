@@ -3,21 +3,21 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
-import { saveChoice } from "../src/choices";
-import { readJson } from "../src/record";
-import { Reader } from "../src/reader";
-import { ONBOARDING_PAGES, SCREENS } from "../src/screens";
-import { flowHtml, fragileHtml, knowledgeHtml, specHtml, testsHtml } from "../src/screens/documents";
-import { planHtml } from "../src/screens/planScreen";
-import { PAGES } from "../src/screens/repository";
-import { termsOf, Writer } from "../src/screens/text";
-import { remarksOf } from "../src/remarks";
-import { findSpot, itemAt, TextPath } from "../src/textPath";
+import { ONBOARDING_PAGES, SCREENS } from "../src/domain/artifacts/screenCatalog";
+import { remarksOf } from "../src/domain/code/codeRemarks";
+import { saveChoice } from "../src/domain/editing/testChoice";
+import { findSpot, itemAt, TextPath } from "../src/domain/editing/textPath";
+import { PlanReader } from "../src/domain/plan/planReader";
+import { readJson } from "../src/domain/shared/jsonFile";
+import { flowHtml, fragileHtml, knowledgeHtml, specHtml, testsHtml } from "../src/html/documentHtml";
+import { planHtml } from "../src/html/planHtml";
+import { REPOSITORY_PAGES } from "../src/html/repositoryHtml";
+import { termsOf, TextWriter } from "../src/html/textWriter";
 
 const SKILLS = path.resolve(__dirname, "../../../../plugins/my-skills/skills");
 const example = (file: string) => readJson(path.join(SKILLS, file));
 const onboarding = { 用語集: { ドメインの用語: [["注文", "買う約束"], ["注文番号", "注文を見分ける数"]], コードに出る名前: [["`cancel`", "取り消す処理"]] } };
-const writerOf = (before?: unknown) => new Writer(termsOf(onboarding), before);
+const writerOf = (before?: unknown) => new TextWriter(termsOf(onboarding), before);
 const count = (html: string, pattern: RegExp) => html.match(pattern)?.length ?? 0;
 
 test("文は無害にし、用語は長いものを優先して最初の1回だけ印を付ける", () => {
@@ -50,15 +50,15 @@ test("仕様には理由と捨てた案を出さず、答えのない問いは�
 test("付属の見本の画面が、全部組み立てられる", () => {
   const [spec, tasks] = [example("taskify/examples/spec.json"), example("taskify/examples/tasks.json")];
   const pages = example("onboarding/examples/placeholder.json");
-  assert.deepEqual(Object.keys(PAGES), ONBOARDING_PAGES);
+  assert.deepEqual(Object.keys(REPOSITORY_PAGES), ONBOARDING_PAGES);
   const htmls = [
     specHtml(spec, writerOf()),
     testsHtml(spec, writerOf()),
     knowledgeHtml(tasks.前提知識, writerOf()),
     fragileHtml(tasks.壊しやすいところ, writerOf()),
     ...tasks.既存の処理.map((scene: any) => flowHtml(scene, 0, [], writerOf())),
-    ...ONBOARDING_PAGES.map((page) => PAGES[page](pages, writerOf())),
-    PAGES.UML({ ...pages, UML: example("onboarding/examples/other-uml.json").UMLの例 }, writerOf()),
+    ...ONBOARDING_PAGES.map((page) => REPOSITORY_PAGES[page](pages, writerOf())),
+    REPOSITORY_PAGES.UML({ ...pages, UML: example("onboarding/examples/other-uml.json").UMLの例 }, writerOf()),
   ];
   htmls.forEach((html) => assert.ok(html.length > 0 && !/undefined|NaN|Infinity|\[object/.test(html), html.slice(0, 300)));
 });
@@ -67,7 +67,7 @@ test("計画の場面は、選んだ矢印に関わる断片だけを並べる",
   const step = (番号: number) => ({ 番号, まとまり: "場面1", 変更内容: `変更${番号}`, 印: `k${番号}`, コミット: "", 仕様: [], 前提: [], 文: [], ファイル: [{ ファイル: "a", 行: [] }] });
   const call = (...関係する手順: number[]) => ({ から: "A", へ: "B", すること: "頼む", ファイル: "a", 先頭: "", 開始: 1, コード: [], 関係する手順 });
   const view = { 機能: "", 作業場所: "", リポジトリ: "", 手順: [step(1), step(2)], 型: [], 場面: [{ 場面: "場面1", 登場: ["A", "B"], 手順: [call(1), call(2), call()] }], 仕様: {}, 図の問題: [], 採用: [] };
-  const reader = new Reader(view);
+  const reader = new PlanReader(view);
   reader.selectPlace(1);
   const html = planHtml(view, reader, writerOf(), () => "未決");
   assert.ok(html.includes("変更2") && !html.includes("変更1"));
@@ -80,7 +80,7 @@ test("計画の画面は、型のコードを出さず、どの断片にも採�
   const step = (番号: number) => ({ 番号, まとまり: "型", 変更内容: `変更${番号}`, 印: `k${番号}`, コミット: "", 仕様: [], 前提: [], 文: [], ファイル: [{ ファイル: "a", 行: [] }] });
   const type = { 名前: "Point", 説明: "点数", ファイル: "a", 先頭: "", 開始: 1, コード: ["class Point"], 関係する手順: [1, 2, 3] };
   const view = { 機能: "", 作業場所: "", リポジトリ: "", 手順: [step(1), step(2), step(3)], 型: [type], 場面: [], 仕様: {}, 図の問題: [], 採用: [] };
-  const reader = new Reader(view);
+  const reader = new PlanReader(view);
   reader.selectTab("型");
   const html = planHtml(view, reader, writerOf(), ({ 番号 }) => (["未決", "採用", "不採用"] as const)[番号 - 1]);
   assert.ok(html.includes("点数") && !html.includes("class Point") && !html.includes('class="scene"'));
@@ -97,7 +97,7 @@ test("書き換えられる文の道順は、どれもJSONの同じ文を指す"
   const htmls: [any, string[]][] = [
     [spec, [specHtml(spec, writerOf()), testsHtml(spec, writerOf())]],
     [tasks, [knowledgeHtml(tasks.前提知識, writerOf()), fragileHtml(tasks.壊しやすいところ, writerOf()), ...flows]],
-    [pages, ONBOARDING_PAGES.map((page) => PAGES[page](pages, writerOf()))],
+    [pages, ONBOARDING_PAGES.map((page) => REPOSITORY_PAGES[page](pages, writerOf()))],
   ];
   const wrong = htmls.flatMap(([data, screens]) => screens.flatMap((html) => {
     const edits = editsIn(html);

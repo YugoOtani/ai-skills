@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
-import { addComment, appendComment, closeComment, Comment, commentsOn, dropComment, hasNewReply, readComments, seenOf } from "../src/comments";
+import { addComment, appendComment, closeComment, Comment, commentsOn, dropComment, hasNewReply, readComments, seenOf } from "../src/domain/comments/commentFile";
 
 const place = (文: string, 項目?: string) => ({ 画面: "仕様", キー: "Q1", 文, ...(項目 ? { 項目 } : {}) });
 

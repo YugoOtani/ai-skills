@@ -3,9 +3,11 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
-import { askText, codePlace, commentText, createText, fixText, lacksOf, quote, remakeText } from "../src/request";
-import { requestTarget } from "../src/requestFile";
-import { Source } from "../src/store";
+import { Source } from "../src/domain/artifacts/artifactStore";
+import { codePlace } from "../src/domain/code/codePlace";
+import { missingPrerequisites } from "../src/domain/requests/prerequisites";
+import { requestTarget } from "../src/domain/requests/requestFile";
+import { askText, commentText, createText, fixText, quote, remakeText } from "../src/domain/requests/terminalText";
 
 const ready = (data?: unknown): Source => ({ exists: true, data, problems: [] });
 const missing: Source = { exists: false, problems: [] };
@@ -36,7 +38,7 @@ test("コードの場所は、1行なら行番号を1つにする。自分で書
 });
 
 test("先に要るものは、スキルごとに違う", () => {
-  const labels = (...args: Parameters<typeof lacksOf>) => lacksOf(...args).map((lack) => lack.label);
+  const labels = (...args: Parameters<typeof missingPrerequisites>) => missingPrerequisites(...args).map((lack) => lack.label);
   assert.deepEqual(labels("onboarding", missing, missing), []);
   assert.deepEqual(labels("plan-impl", missing, missing), []);
   assert.deepEqual(labels("spec-qa", missing, missing), ["リポジトリの解説"]);
