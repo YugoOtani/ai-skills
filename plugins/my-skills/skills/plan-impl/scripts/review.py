@@ -16,7 +16,7 @@ from scenes import SCENES
 
 RECORD = "review.json"
 DECISIONS, KIND, ADOPTED = "判断", "種類", "採用"
-PLAN_FILES = ("plan.json", "plan.md", "why.json", SCENES)
+PLAN_FILES = ("plan.json", "plan.md", plan_impl.WHYS, plan_impl.EXAMPLES, SCENES)
 APPLIED_FIRST = "先に当てる"
 
 

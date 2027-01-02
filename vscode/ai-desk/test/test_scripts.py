@@ -271,6 +271,52 @@ class ReviewPlan(InTemporaryFolder):
         self.assertNotEqual(self.keys_of(view)[2], self.keys[2])
         self.assertEqual(read(note), {"計画": {"Q1": "一"}})
 
+    def build_notes(self, examples, whys, draft=True):
+        write(self.plan / "examples.json", {self.TITLES[2]: examples})
+        write(self.plan / "why.json", {self.TITLES[2]: whys})
+        return python(PLAN, "build", self.plan, "--work", self.work, "--spec", self.spec, *["--draft"] * draft)
+
+    def make_code(self):
+        """3つ目の手順で、型の中にもコメントのあるコードを足す"""
+        lines = ("// 型", "struct A {", "    // 数", "    n: u8,", "}", "", "// 足す", "// 続き", "fn f() {", "    g(a);", "    h(b);", "}")
+        self.TITLES = (*self.TITLES[:2], "コードを作る")
+        self.git(self.work, "switch", "-q", "plan-steps")
+        self.git(self.work, "reset", "-q", "--hard", "plan-base")
+        for title, name, content in zip(self.TITLES, ("a.txt", "a.txt", "b.rs"), ("始め\n一\n", "始め\n一\n二\n", "\n".join(lines) + "\n")):
+            (self.work / name).write_text(content, encoding="utf-8")
+            self.git(self.work, "add", "-A")
+            self.git(self.work, "commit", "-qm", f"{title}\n仕様: Q1")
+        self.git(self.work, "branch", "-f", "plan-done", "plan-steps")
+
+    def test_every_what_has_an_example_and_whys_are_on_fixed_lines(self):
+        self.make_code()
+        examples = [{"what": what, "例": "`1`"} for what in ("// 型", "// 数", "// 足す\n// 続き")]
+        whys = [{"文": line, "なぜ": "理由"} for line in ("struct A {", "n: u8,", "fn f() {")]
+        self.assertEqual(self.build_notes([], []).returncode, 0)
+        before = self.keys_of(self.view())
+        lacking = self.build_notes([], []).stdout
+        self.assertEqual((lacking.count("例がない"), lacking.count("whyがない")), (3, 3))
+        self.assertIn("まだ", self.build_notes(examples[:2], whys).stdout)
+        self.assertNotIn("まだ", self.build_notes(examples, whys).stdout)
+        view = self.view()
+        self.assertEqual(self.keys_of(view), before)
+        step = next(step for step in view["手順"] if step["変更内容"] == self.TITLES[2])
+        self.assertEqual([x["行"] for x in step["例"]], [[1, 1], [3, 3], [7, 8]])
+        self.assertEqual([x["行"] for x in step["文"]], [[2, 2], [4, 4], [9, 9]])
+        for wrong in ([{"what": "// ない", "例": "x"}], [examples[0], examples[0]], [{**examples[0], "なぜ": "x"}]):
+            self.assertEqual(self.build_notes(wrong, whys).returncode, 1, wrong)
+        self.assertEqual(self.build_notes(examples, [{"文": "struct A {\n n: u8,", "なぜ": "x"}]).returncode, 1)
+
+    def test_other_lines_need_a_source(self):
+        self.make_code()
+        def extra(*items):
+            return self.build_notes([], [{"文": line, "なぜ": "理由", **({"もと": sources} if sources else {})} for line, sources in items])
+        for sources in (["Q1"], ["a.txt:1-1"]):
+            self.assertEqual(extra(("g(a);", sources)).returncode, 0, sources)
+        for sources in (None, ["推測"], ["Q9"], ["a.txt:1-9"], ["0" * 40]):
+            self.assertEqual(extra(("g(a);", sources)).returncode, 1, sources)
+        self.assertIn("1個まで", extra(("g(a);", ["Q1"]), ("h(b);", ["Q1"])).stdout)
+
     def test_missing_plan_is_refused(self):
         shutil.rmtree(self.work)
         self.assertIn("作業場所", self.refused("view"))
@@ -288,7 +334,98 @@ def between(path, start, end):
     return text[first:text.index(end, first)]
 
 
+class WhyLines(unittest.TestCase):
+    """whyを置く行は、行の形だけで決まる"""
+
+    def kinds(self, name, text):
+        sys.path.insert(0, str(SKILLS / "plan-impl/scripts"))
+        self.addCleanup(sys.path.pop, 0)
+        sys.dont_write_bytecode = True
+        from why_lines import comment_lines, why_lines
+        lines = text.strip("\n").split("\n")
+        return why_lines(name, lines), comment_lines(name, lines)
+
+    def test_rust(self):
+        found, comments = self.kinds("a.rs", """
+use a::{
+    b,
+};
+/// 型
+#[derive(Debug)]
+pub struct A<'a> {
+    pub name: &'a str,
+}
+fn run(
+    limit: u64,
+    name: &str,
+) -> bool {
+    let c = '(';
+    call(if x { 1 } else { 2 },
+        30);
+    if name == "if 50" {
+        return a.iter()
+            .map(|x| x + 7)
+            .any();
+    }
+    self.hits = 0;
+    let text = "a
+if 9 {";
+    let x = match y {
+        A => 1,
+    };
+}""")
+        self.assertEqual(found, {6: "宣言", 7: "型の項目", 9: "宣言", 14: "決め打ちの値", 16: "分岐", 17: "分岐", 21: "状態を変える", 24: "分岐"})
+        self.assertEqual(comments, {4})
+
+    def test_python(self):
+        found, comments = self.kinds("a.py", """
+import os
+LIMIT = 10
+class A(Base):
+    \"\"\"説明
+    if 3 のとき\"\"\"
+    name: str
+
+    def f(self, x):
+        # 読む
+        rows = load(
+            size=30,
+        )
+        self.rows = rows
+        if x:  # 後ろの説明
+            return {
+                "a": 5,
+            }""")
+        self.assertEqual(found, {2: "宣言", 3: "宣言", 6: "型の項目", 8: "宣言", 13: "状態を変える", 14: "分岐", 15: "分岐"})
+        self.assertEqual(comments, {4, 5, 9})
+
+    def test_typescript(self):
+        found, comments = self.kinds("a.ts", """
+import {
+  a,
+} from "a";
+/* 型
+ * if 3 */
+export interface A {
+  name: string;
+}
+export const f = (x: number) => x;
+const shown = `
+if ${x} 4`;
+let size = 3;
+size = 1;""")
+        self.assertEqual(found, {6: "宣言", 7: "型の項目", 9: "宣言", 12: "決め打ちの値", 13: "状態を変える"})
+        self.assertEqual(comments, {4, 5})
+
+    def test_documents_are_not_code(self):
+        self.assertEqual(self.kinds("a.md", "# 見出し\nif 3\n"), ({}, set()))
+
+
 class SharedFile(unittest.TestCase):
+    def test_why_lines_are_the_same_everywhere(self):
+        copies = [(SKILLS / name / "scripts/why_lines.py").read_bytes() for name in ("taskify", "plan-impl")]
+        self.assertEqual(len(set(copies)), 1)
+
     def test_based_on_is_the_same_everywhere(self):
         copies = [(SKILLS / name / "scripts/based_on.py").read_bytes() for name in ("spec-qa", "taskify", "plan-impl")]
         self.assertEqual(len(set(copies)), 1)

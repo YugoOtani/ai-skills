@@ -2,25 +2,24 @@
 """一括実装を、最小差分の並びにする。リポジトリのコードは変えない。
   plan.py start  作業場所 --repo リポジトリ              今のコードを写した作業場所を作る
   plan.py build  計画フォルダ --work 作業場所 [--spec 仕様.json] [--test テストのコマンド] [--draft]
-                                                       plan.json と plan.md を作る。--draft は、whyと図がそろう前に作るとき"""
+                                                       plan.json と plan.md を作る。--draft は、例とwhyと図がそろう前に作るとき"""
 import argparse, json, os, re, shutil, subprocess, sys
 from pathlib import Path
 
 from based_on import record_answers
-from scenes import SCENES, STEPS, check_scenes
+from scenes import SCENES, STEPS, check_scenes, lines_of
+from why_lines import QUESTION, comment_lines, extra_problem, source_problem, why_lines
 
 BASE, DONE = "plan-base", "plan-done"  # 作業場所の中だけで使う印とブランチ
 PLANS_FOLDER = (".ai", "plans")  # 本人に見せる計画の置き場。ほかの場所は下書き
 OWN_FOLDER = ".ai/"  # 資料の置き場。実装の差分には含めない
-LONG_STATEMENT = 8  # 1文がこれより長ければ、文をまとめていないか確かめる
 NOTE_KEYS = ("判断点", "仕様", "検証")
 NEEDS = "前提: "  # 先に要る手順。1行に1つ、変更内容を書く
-GUESS = "推測"
-NUMBER = re.compile(r"^Q[1-9]\d*$")
-PLACE = re.compile(r"^(.+?):(\d+)-(\d+)$")
+WHYS, EXAMPLES = "why.json", "examples.json"
 HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
-# whyが要らない行。空行、括弧だけの行、コメントだけの行
-SILENT = re.compile(r"^\s*(?:[\[\](){}<>;,\s]*|\}?\s*else\s*[{:]?|end;?|(?://|/\*|\*/|\*\s|--\s|<!--|\"\"\").*|#(?![\[!]|\s*(?:include|define|undef|if|else|endif|pragma)\b).*)$")
+# 手順に付けるデータの項目。「もと」は省ける
+WHY, EXAMPLE = {"文", "なぜ"}, {"what", "例"}
+MAX_EXTRA_WHYS = 1  # 1手順で、決めた行のほかに足せるwhyの数
 
 
 def git(folder, *args, stdin=None):
@@ -155,42 +154,85 @@ def old_numbers(rows):
     return numbers
 
 
-# ---- build: whyを文に結び付ける ----
+# ---- build: 例とwhyを、足した行に結び付ける ----
 def added_rows(step):
     return [(file["ファイル"], number, text) for file in step["ファイル"] for kind, number, text in file["行"] if kind == "+"]
 
 
 def temporary_lines(steps, index):
-    """後の手順で消える行。仮に置いただけなので、whyは要らない"""
+    """後の手順で消える行。仮に置いただけなので、例もwhyも要らない"""
     later = steps[index + 1:]
     return {(file["ファイル"], text) for step in later for file in step["ファイル"] for kind, _, text in file["行"] if kind == "-"}
 
 
-def find_statement(rows, wanted, start_at):
-    size = len(wanted)
-    for i in range(start_at, len(rows) - size + 1):
-        picked = rows[i:i + size]
-        if [text.strip() for _, _, text in picked] == wanted and len({path for path, _, _ in picked}) == 1:
-            return i
-    return None
+def lasting_rows(steps, index):
+    """足した行のうち、最後まで残るもの"""
+    temporary = temporary_lines(steps, index)
+    return [row for row in added_rows(steps[index]) if (row[0], row[2]) not in temporary]
 
 
-def attach_whys(step, whys, temporary, problems):
-    """whyは、足した行の文面で結び付ける。上から順に探すので、同じ文が2回あっても区別できる"""
-    rows, covered, cursor, statements = added_rows(step), set(), 0, []
-    where = f"手順{step['番号']}「{step['変更内容']}」"
-    for why in whys:
-        wanted = [line.strip() for line in why["文"].strip().split("\n")]
-        found = find_statement(rows, wanted, cursor)
-        if found is None:
-            problems.append(f"{where}: 足した行に、この文がない(または順番が違う)「{wanted[0]}」")
+def marks_by_file(work, step, find_marks):
+    """ファイルごとに、手順を当てたあとの全体から、印の付く行を探す"""
+    return {file["ファイル"]: find_marks(file["ファイル"], lines_of(work, step["コミット"], file["ファイル"]) or []) for file in step["ファイル"]}
+
+
+def whats_in(work, steps, index):
+    """足したコメントのかたまり。続いた行は1つと数える"""
+    marked = marks_by_file(work, steps[index], comment_lines)
+    groups = []
+    for path, number, text in lasting_rows(steps, index):
+        if number not in marked[path]:
             continue
-        cursor = found + len(wanted)
-        covered |= set(range(found, cursor))
-        path, first, _ = rows[found]
-        statements.append({"ファイル": path, "行": [first, first + len(wanted) - 1], **why})
-    missing = [text.strip() for i, (path, _, text) in enumerate(rows) if i not in covered and not SILENT.match(text) and (path, text) not in temporary]
-    return statements, [f"{where}: whyがない「{text}」" for text in missing]
+        if groups and groups[-1]["ファイル"] == path and groups[-1]["行"][1] == number - 1:
+            groups[-1]["行"][1] = number
+            groups[-1]["what"] += f"\n{text.strip()}"
+        else:
+            groups.append({"ファイル": path, "行": [number, number], "what": text.strip()})
+    return groups
+
+
+def name_of(step):
+    return f"手順{step['番号']}「{step['変更内容']}」"
+
+
+def trimmed(text):
+    return "\n".join(line.strip() for line in text.strip().split("\n"))
+
+
+def attach_examples(step, whats, examples, problems):
+    """例は、whatコメントの文面で結び付ける。(例の付いたwhat, 例のないwhatの知らせ)"""
+    left, attached = list(whats), {}
+    for item in examples:
+        found = next((what for what in left if what["what"] == trimmed(item["what"])), None)
+        if found is None:
+            problems.append(f"{name_of(step)}: 足したコメントに、このwhatがない(または例が2つある)「{trimmed(item['what'])}」")
+            continue
+        left.remove(found)
+        attached[id(found)] = {**found, "例": item["例"]}
+    lacking = [f"{name_of(step)}: 例がない {what['ファイル']}:{what['行'][0]}「{what['what']}」" for what in left]
+    return [attached[id(what)] for what in whats if id(what) in attached], lacking
+
+
+def attach_whys(step, rows, wanted_lines, whys, problems):
+    """whyは、足した行の文面で結び付ける。上から順に探すので、同じ行が2回あっても区別できる"""
+    attached, covered, cursor, extra = [], set(), 0, 0
+    for why in whys:
+        found = next((i for i in range(cursor, len(rows)) if rows[i][2].strip() == why["文"].strip()), None)
+        if found is None:
+            problems.append(f"{name_of(step)}: 足した行に、この文がない(または順番が違う)「{why['文'].strip()}」")
+            continue
+        cursor = found + 1
+        path, number, _ = rows[found]
+        covered.add((path, number))
+        attached.append({"ファイル": path, "行": [number, number], **why})
+        if number not in wanted_lines[path]:
+            extra += 1
+            problem = extra_problem(why.get("もと"))
+            problems.extend([f"{name_of(step)}: {problem}「{why['文'].strip()}」"] if problem else [])
+    if extra > MAX_EXTRA_WHYS:
+        problems.append(f"{name_of(step)}: 決めた行のほかに足したwhyが{extra}個ある。{MAX_EXTRA_WHYS}個までにする")
+    lacking = [f"{name_of(step)}: whyがない {path}:{number}「{text.strip()}」" for path, number, text in rows if number in wanted_lines[path] and (path, number) not in covered]
+    return attached, lacking
 
 
 # ---- build: 検査 ----
@@ -210,33 +252,34 @@ def check_steps(work, steps, problems):
         problems.extend(f"手順{step['番号']}: 前提が、これより前の手順にない「{need}」" for need in step["前提"] if need not in titles[:index])
 
 
-def check_whys(work, whys, steps, questions, problems):
+def check_notes(work, whys, examples, steps, questions, problems):
+    """why.json と examples.json の形と、whyの根拠"""
     titles = {step["変更内容"] for step in steps}
-    problems.extend(f"why.json: 「{title}」という手順がない" for title in whys if title not in titles)
+    for name, notes in ((WHYS, whys), (EXAMPLES, examples)):
+        problems.extend(f"{name}: 「{title}」という手順がない" for title in notes if title not in titles)
+    for title, items in examples.items():
+        problems.extend(f"{EXAMPLES}「{title}」: what、例 で書く" for item in items if not has_texts(item, EXAMPLE))
     for title, items in whys.items():
         for item in items:
-            where = f"why.json「{title}」"
-            if set(item) - {"もと"} != {"文", "なぜ"} or not all(isinstance(item[k], str) and item[k].strip() for k in ("文", "なぜ")):
-                problems.append(f"{where}: 文、なぜ、もと(任意)で書く")
-            for source in item.get("もと", []):
-                check_source(work, source, questions, where, problems)
+            check_why(work, item, questions, f"{WHYS}「{title}」", problems)
 
 
-def check_source(work, source, questions, where, problems):
-    if source == GUESS or questions is None and NUMBER.match(source):
+def has_texts(item, names, optional=frozenset()):
+    return names <= set(item) <= names | optional and all(isinstance(item[name], str) and item[name].strip() for name in names)
+
+
+def check_why(work, item, questions, where, problems):
+    if not has_texts(item, WHY, {"もと"}):
+        problems.append(f"{where}: 文、なぜ、もと(任意)で書く")
         return
-    if NUMBER.match(source):
-        if source not in questions:
-            problems.append(f"{where}: 仕様に {source} がない")
-        return
-    place = PLACE.match(source)
-    if not place:
-        problems.append(f"{where}: もとは Q1、ファイル:開始-終了、{GUESS} のどれかで書く「{source}」")
-        return
-    path, first, last = place[1], int(place[2]), int(place[3])
-    found = subprocess.run(["git", "-C", str(work), "show", f"{BASE}:{path}"], capture_output=True)
-    if found.returncode or not 1 <= first <= last <= len(found.stdout.splitlines()):
-        problems.append(f"{where}: 元のコードに {source} がない")
+    if "\n" in item["文"].strip():
+        problems.append(f"{where}: 文は1行だけにする。複数行にまたがる文では、先頭の行を書く「{item['文'].strip().splitlines()[0]}」")
+    found = [source_problem(source, questions, lambda path: len(lines_of(work, BASE, path) or []), lambda commit: has_commit(work, commit)) for source in item.get("もと", [])]
+    problems.extend(f"{where}: {problem}" for problem in found if problem)
+
+
+def has_commit(work, commit):
+    return subprocess.run(["git", "-C", str(work), "cat-file", "-e", f"{commit}^{{commit}}"], capture_output=True).returncode == 0
 
 
 def check_spec(steps, questions, problems, warnings):
@@ -249,20 +292,21 @@ def check_spec(steps, questions, problems, warnings):
 def build(args):
     work, plan = args.work.resolve(), args.plan
     problems, missing, warnings = [], [], []
-    steps, whys = read_steps(work), load(plan / "why.json", {})
+    steps, whys, examples = read_steps(work), load(plan / WHYS, {}), load(plan / EXAMPLES, {})
     spec = load(args.spec, None) if args.spec else None
     if args.spec and spec is None:
         sys.exit(f"{args.spec} がない")
     questions = {q["番号"]: q["問い"] for q in spec["仕様"]} if spec else None
     check_steps(work, steps, problems)
-    check_whys(work, whys, steps, questions, problems)
+    check_notes(work, whys, examples, steps, questions, problems)
     if questions is not None:
         check_spec(steps, questions, problems, warnings)
     stop_if(problems)
     for index, step in enumerate(steps):
-        step["文"], lacking = attach_whys(step, whys.get(step["変更内容"], []), temporary_lines(steps, index), problems)
-        missing.extend(lacking)
-        warnings.extend(f"手順{step['番号']}: 1文にしては長い「{x['文'].splitlines()[0].strip()}」" for x in step["文"] if len(x["文"].strip().splitlines()) > LONG_STATEMENT)
+        title = step["変更内容"]
+        step["例"], without_example = attach_examples(step, whats_in(work, steps, index), examples.get(title, []), problems)
+        step["文"], without_why = attach_whys(step, lasting_rows(steps, index), marks_by_file(work, step, why_lines), whys.get(title, []), problems)
+        missing.extend(without_example + without_why)
     if not args.draft:
         check_diagram(work, plan, steps, problems, warnings)
     stop_if(problems + ([] if args.draft else missing))
@@ -293,7 +337,7 @@ def stop_if(problems):
 def used_questions(steps):
     """手順か、文のwhyが使っている仕様の番号"""
     sources = [source for step in steps for item in step["文"] for source in item.get("もと", [])]
-    return {name for step in steps for name in step["仕様"]} | {source for source in sources if NUMBER.match(source)}
+    return {name for step in steps for name in step["仕様"]} | {source for source in sources if QUESTION.match(source)}
 
 
 def record_plan(plan):
@@ -322,7 +366,9 @@ def write_plan(folder, head, steps):
 
 
 def report(folder, steps, missing, warnings):
-    print(f"{folder / 'plan.json'} を作成(手順 {len(steps)}件、whyのない行 {len(missing)}行)")
+    print(f"{folder / 'plan.json'} を作成(手順 {len(steps)}件、例かwhyのない所 {len(missing)}件)")
+    if missing:
+        print("まだ書いていない例とwhy:", *(f"- {x}" for x in missing), sep="\n")
     if warnings:
         print("警告:", *(f"- {w}" for w in warnings), sep="\n")
 

@@ -49,7 +49,7 @@ def load_view(plan, work, spec):
     views = [{**scene, "手順": [with_code(work, steps, call) for call in scene["手順"]]} for scene in scenes["場面"]]
     groups = group_steps(steps, types, views)
     answers = {q["番号"]: [q["問い"], q.get("答え", "")] for q in (read_json(spec) or {"仕様": []})["仕様"]} if spec else {}
-    fields = ("番号", "変更内容", "仕様", "前提", "先に当てる", "文", "ファイル", "印", "コミット")
+    fields = ("番号", "変更内容", "仕様", "前提", "先に当てる", "例", "文", "ファイル", "印", "コミット")
     shown = [{**{name: steps[n - 1][name] for name in fields if name in steps[n - 1]}, "まとまり": name} for name, numbers in groups for n in numbers]
     renumber(shown, types + [call for scene in views for call in scene["手順"]])
     return {"機能": read_json(plan / "plan.json")["機能"], "作業場所": str(work), "手順": shown, "型": types, "場面": views, "仕様": answers, "図の問題": problems}
