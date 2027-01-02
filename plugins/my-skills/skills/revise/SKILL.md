@@ -15,7 +15,7 @@ description: spec-qa・taskify・plan-impl・onboarding が作った成果物や
 | --- | --- | --- |
 | `docs/onboarding.json` | リポジトリの解説 | `desk.py build リポジトリの解説` |
 | `docs/specs/<機能>.json` | 仕様、テスト観点 | `desk.py build <機能> 仕様` |
-| `docs/tasks/<機能>.json` | タスク、前提知識、既存の処理、関連する処理、壊しやすいところ、コードのそばのwhatとwhy | `desk.py build <機能> タスク` |
+| `docs/tasks/<機能>.json` | タスク、前提知識、既存の処理、関連する処理、壊しやすいところ、コードのそばのwhat、why、例 | `desk.py build <機能> タスク` |
 | `plans/<機能>/` | 計画。作り直すと `<機能>-2` のように番号が付くので、一番大きいものを使う | `plan-impl` の手順に従う |
 | `ui/comments/<機能>.json` | コメント | `desk.py` だけが書く |
 | `ui/notes/<機能>.json` | 残した質問と答え | `desk.py` だけが書く |
@@ -41,6 +41,8 @@ description: spec-qa・taskify・plan-impl・onboarding が作った成果物や
 
 ビルドや返事の前に、直した文、返事、残す答えを `<このスキル>/../readable-ja/references/reader-check.md` の手順で別の読み手に確かめる。
 
+whatか例を足すか直したら、`taskify` でも `plan-impl` でも、同じファイルの「whatと例を確かめる」の手順で、足したか直したwhatと例の組を確かめる。例だけを足したときも行う。確かめた件数と直した件数を伝える。
+
 ## つじつまを合わせる範囲
 
 | 変えたもの | 一緒に直す | 直さない |
@@ -48,7 +50,7 @@ description: spec-qa・taskify・plan-impl・onboarding が作った成果物や
 | 仕様の答え | `build_spec.py <JSON> --affected <番号>` に出た問いとテスト観点、まだ採用していない計画とwhy | タスクと図。拡張が古い印を付けるので、作り直すかは本人が決める |
 | テスト観点の文 | 同じ文を写している `docs/tasks/<機能>.json`、対応するテスト | |
 | コード | 食い違うようになったテスト | 仕様。食い違ったら、どちらに合わせるかを聞く |
-| 計画の断片 | それを使う断片、why、図 | 採用済みの断片。直すなら新しい断片を後ろに足す |
+| 計画の断片 | それを使う断片、why、例、図 | 採用済みの断片。直すなら新しい断片を後ろに足す |
 
 仕様の答えを変えるときは、前の答えを `捨てた案` に移し、変えた理由を書く。コードと仕様の食い違いは、聞かれたときだけ調べる。
 
