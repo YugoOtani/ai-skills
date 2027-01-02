@@ -227,6 +227,26 @@ class PlacesInCommit(InDocuments):
                 self.assertEqual(len(found), 1, (place, found))
                 self.assertIn(place.rsplit(":", 1)[0], found[0])
 
+    def test_missing_commit_is_one_error(self):
+        """ない番号、コミットでないものの番号。行ごとのエラーは並べない"""
+        tree = git(self.repo, "rev-parse", "HEAD^{tree}")
+        for commit in ("deadbeef", tree):
+            for script, path in ((SPEC_QA, self.spec), (TASKIFY, self.tasks)):
+                self.change(path, lambda data: data.update({"コミット": commit}))
+                found = self.check(script, path)["エラー"]
+                self.assertEqual(len(found), 1, found)
+                self.assertIn(f"「{commit}」というコミットが、リポジトリにない", found[0])
+                done = python(script, path, self.folder / "x.html", "--repo", self.repo)
+                self.assertEqual((done.returncode, done.stdout.count("\n- ")), (1, 1), done.stdout)
+                self.assertEqual(self.check(script, path, "--worktree")["エラー"], [])
+
+    def test_folder_without_git_is_one_error(self):
+        shutil.rmtree(next(folder for folder in (self.repo, *self.repo.parents) if (folder / ".git").exists()) / ".git")
+        for script, path in ((SPEC_QA, self.spec), (TASKIFY, self.tasks)):
+            found = self.check(script, path)["エラー"]
+            self.assertEqual(len(found), 1, found)
+            self.assertIn("Gitのリポジトリでない", found[0])
+
     def test_worktree_option_reads_the_files_of_today(self):
         for path in (self.spec, self.tasks):
             self.change(path, lambda data: data.update({"コミット": "abc1234"}))

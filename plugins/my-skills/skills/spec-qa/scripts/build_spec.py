@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """仕様のJSONをHTMLにする。
-エラー(HTMLを作らない): 答えのない問い、決めた構造にない項目、実在しない根拠、コードの中の名前、もとがわからないテスト観点
+エラー(HTMLを作らない): 答えのない問い、決めた構造にない項目、リポジトリにないコミット、実在しない根拠、コードの中の名前、もとがわからないテスト観点
 警告(HTMLは作る): onboardingの用語集にない語、作り方の語、長さや個数の目安、どのテスト観点からも確かめられない決定
 使い方:
   build_spec.py 仕様.json 仕様.html --repo リポジトリ [--base onboardingのJSONかHTML]
@@ -330,6 +330,9 @@ def load_checked(args, glossary, allow_unanswered=False):
     if errors:
         return data
     code = code_of(data, args)
+    if code.problem():
+        errors.append(code.problem())
+        return data
     check_questions(questions_of(data))
     if not allow_unanswered:
         check_answered(questions_of(data))

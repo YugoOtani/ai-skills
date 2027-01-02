@@ -3,6 +3,14 @@ spec-qa、taskify に同じものを置く。1つを直したら、もう1つも
 import posixpath, subprocess
 
 
+def has_commit(repo, commit):
+    return run_git(repo, "cat-file", "-e", f"{commit}^{{commit}}").returncode == 0
+
+
+def run_git(repo, *args):
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True)
+
+
 class Code:
     """リポジトリの、ある時点のファイル。commit を省くと、今の作業ツリー"""
 
@@ -10,6 +18,14 @@ class Code:
         self.repo, self.commit = repo, commit
         self.name = f"コミット {commit} の時点" if commit else "今のファイル"
         self.loaded = {}
+
+    def problem(self):
+        """ファイルを読む前にわかる、読めない理由。なければ None"""
+        if not self.commit or has_commit(self.repo, self.commit):
+            return None
+        if run_git(self.repo, "rev-parse", "--git-dir").returncode:
+            return f"コミット: {self.repo} がGitのリポジトリでないので、コードと照らせない"
+        return f"コミット: 「{self.commit}」というコミットが、リポジトリにない。コードを読んだときのコミットの番号を書く"
 
     def content(self, path):
         """その時点にないファイルと、リポジトリの外は None"""
@@ -28,7 +44,7 @@ class Code:
         if inside.startswith(("/", "../")):
             return None
         # ./ を付けると、Gitの一番上からでなく、リポジトリのフォルダから探す
-        done = subprocess.run(["git", "-C", str(self.repo), "cat-file", "blob", f"{self.commit}:./{inside}"], capture_output=True)
+        done = run_git(self.repo, "cat-file", "blob", f"{self.commit}:./{inside}")
         return None if done.returncode else done.stdout
 
     def read_today(self, path):

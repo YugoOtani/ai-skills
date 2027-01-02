@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
 """タスクのJSONを、仕様とコードにつないでHTMLにする。
-エラー(HTMLを作らない): 決めた構造にない項目、実在しない場所、用語集にない語、仕様と合わない番号や観点、受け持つタスクのないテスト観点、例のないwhat、whyの抜け
+エラー(HTMLを作らない): 決めた構造にない項目、リポジトリにないコミット、実在しない場所、用語集にない語、仕様と合わない番号や観点、受け持つタスクのないテスト観点、例のないwhat、whyの抜け
 警告(HTMLは作る): 個数や長さの目安、どのタスクにも出ない仕様、計画だけが触る場所
 使い方:
   build_tasks.py タスク.json タスク.html --repo リポジトリ [--spec 仕様のJSON] [--base onboardingのJSONかHTML] [--plan plan.json]
   build_tasks.py タスク.json --check --repo リポジトリ    HTMLを作らず、問題をJSONで出す
 場所と行番号は、タスク.json の「コミット」の時点のコードと照らす。--worktree を付けると、今のファイルと照らす(「コミット」が架空の値の見本のため)
 --spec を省くと、タスク.json と同じ名前の仕様を .ai/docs/specs/ から探す"""
-import argparse, html, json, re, subprocess, sys
+import argparse, html, json, re, sys
 from collections import Counter
 from pathlib import Path
 
 from based_on import record_answers
 from comments import SLASH, mark_for
-from committed_code import Code, changed_warnings
+from committed_code import Code, changed_warnings, has_commit
 from plan_places import places_in_plan
 from why_lines import extra_problem, source_problem, why_lines
 
@@ -274,10 +274,6 @@ def check_whys(block, spec, code):
         errors.extend(f"{where}: {problem}" for problem in found if problem)
 
 
-def has_commit(repo, commit):
-    return subprocess.run(["git", "-C", str(repo), "cat-file", "-e", f"{commit}^{{commit}}"], capture_output=True).returncode == 0
-
-
 def check_overlap(ranges):
     """同じ行を2回載せない"""
     ordered = sorted(ranges)
@@ -429,6 +425,9 @@ def code_of(data, args, repo):
 
 def check_content(data, spec, base, code):
     """タスクの中身を、仕様とコードと用語集に照らす。載せるコードを返す"""
+    if code.problem():
+        errors.append(code.problem())
+        return {}
     check_tasks(data[TASKS], spec)
     check_reading(data)
     for scene in data[FLOW]:
