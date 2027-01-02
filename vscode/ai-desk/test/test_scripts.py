@@ -96,6 +96,24 @@ class CheckAndNotes(InDocuments):
         self.assertEqual(len(report("あ" * 13, "追加")[1]), 1)
         self.assertEqual(len(report("", "追加")[0]), 1)
 
+    def test_examples_and_whys_are_required(self):
+        """例の抜け、whyの抜け、根拠のない余分なwhy、古い形は、どれもエラー"""
+        original = read(self.tasks)
+        def problems(edit):
+            write(self.tasks, original)
+            self.change(self.tasks, lambda data: edit(data["既存の処理"][0]["手順"][0]))
+            return "\n".join(self.check(TASKIFY, self.tasks)["エラー"])
+        extra = {"行": 11, "なぜ": "理由", "もと": ["Q1"]}
+        def add(reason):
+            return lambda step: step["why"].insert(-1, reason)
+        self.assertIn("「例」がない", problems(lambda step: step["まとまり"][0].pop("例")))
+        self.assertIn("whyがない", problems(lambda step: step["why"].pop(0)))
+        self.assertEqual(problems(add(extra)), "")
+        self.assertIn("根拠が要る", problems(add({**extra, "もと": ["推測"]})))
+        self.assertIn("もと", problems(add({**extra, "もと": []})))
+        self.assertIn("コミット", problems(add({**extra, "もと": ["0" * 40]})))
+        self.assertTrue(problems(lambda step: step.update({"まとまり": [[5, "文", "理由", "例"]]})))
+
     def test_problems_before_checking_are_reported_as_json(self):
         self.spec.write_text("{", encoding="utf-8")
         self.assertTrue(self.check(SPEC_QA, self.spec)["エラー"])

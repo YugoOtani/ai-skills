@@ -142,22 +142,31 @@ const taskPage=()=>`<h1>${codeText(SPEC["機能"])}</h1>${TASKS.map(taskHtml).jo
 const qaPage=()=>DATA["前提知識"].map(x=>`<div class="qa"><p class="q text">${inline(x["問い"])}</p><p class="text">${inline(x["答え"])}</p></div>`).join("");
 const codeBlock=place=>`<details class="place"><summary><code>${esc(place)}</code></summary><pre>${esc(DATA["抜き出し"][place])}</pre></details>`;
 
-/* 既存の処理と関連する処理: まとまりごとに what をその言語のコメントとして挟み、例があれば what のすぐ下に出す。why は押したときだけ出す */
+/* 既存の処理と関連する処理: まとまりごとに what と例をその言語のコメントとして挟む。why は、付いた行の右のボタンを押したときだけ、その行の下に出す */
 function unitsOf(block){
   const [,start]=block["場所"].match(/:(\d+)-/),lines=(DATA["抜き出し"][block["場所"]]||"").split("\n"),first=Number(start);
-  return block["まとまり"].map(([from,what,why,example],i,all)=>{
-    const until=i+1<all.length?all[i+1][0]:first+lines.length;
-    return {what,why,example,from,lines:lines.slice(from-first,until-first)};
+  const reasons=new Map((block["why"]||[]).map(reason=>[reason["行"],reason]));
+  return block["まとまり"].map((unit,i,all)=>{
+    const from=unit["行"],until=i+1<all.length?all[i+1]["行"]:first+lines.length;
+    return {what:unit["what"],example:unit["例"],lines:lines.slice(from-first,until-first).map((line,n)=>({line,number:from+n,reason:reasons.get(from+n)}))};
   });
 }
-function commentHtml(source,[open,close=""],indent,{cls="",tail=""}={}){
-  return `<div class="comment text ${cls}" style="--indent:${indent}ch;--mark:${open.length+1}ch" ${cls?"hidden":""}>${esc(open)} ${inline(source)}${close&&` ${esc(close)}`}${tail}</div>`;
+const indentOf=line=>line.replace(/\t/g,"    ").search(/\S|$/);
+const GUESS="推測";
+function reasonText(reason){
+  const sources=reason["もと"].filter(source=>source!==GUESS);
+  return `why: ${reason["もと"].includes(GUESS)?`${GUESS}: `:""}${reason["なぜ"]}${sources.length?`（もと: ${sources.join("、")}）`:""}`;
+}
+function commentHtml(source,[open,close=""],indent,cls=""){
+  return `<div class="comment text ${cls}" style="--indent:${indent}ch;--mark:${open.length+1}ch" ${cls?"hidden":""}>${esc(open)} ${inline(source)}${close&&` ${esc(close)}`}</div>`;
+}
+function lineHtml({line,number,reason},mark){
+  const button=reason?`<button class="why" aria-expanded="false">why</button>`:"";
+  return `<div class="line"><span class="no">${number}</span>${esc(line)}${button}</div>${reason?commentHtml(reasonText(reason),mark,indentOf(line),"reason"):""}`;
 }
 function unitHtml(unit,mark){
-  const codeLine=unit.lines.find(line=>line.trim())||"",indent=codeLine.replace(/\t/g,"    ").search(/\S|$/);
-  const button=unit.why?`<button class="why" aria-expanded="false">why</button>`:"";
-  const comments=commentHtml(unit.what,mark,indent,{tail:button})+(unit.example?commentHtml(`例: ${unit.example}`,mark,indent,{}):"")+(unit.why?commentHtml(`why: ${unit.why}`,mark,indent,{cls:"reason"}):"");
-  return `<div class="unit">${comments}${unit.lines.map((line,i)=>`<div class="line"><span class="no">${unit.from+i}</span>${esc(line)}</div>`).join("")}</div>`;
+  const indent=indentOf((unit.lines.find(({line})=>line.trim())||{line:""}).line);
+  return `<div class="unit">${commentHtml(unit.what,mark,indent)}${commentHtml(`例: ${unit.example}`,mark,indent)}${unit.lines.map(line=>lineHtml(line,mark)).join("")}</div>`;
 }
 function blockHtml(block,title,step=""){
   const mark=DATA["コメントの記号"][block["場所"]];
@@ -263,7 +272,7 @@ document.addEventListener("click",event=>{
     if(scene){sceneIndex=Number(scene.dataset.scene);draw();scrollTo(0,0);}
     if(step){const block=document.querySelector(`.block[data-for="${step.dataset.step}"]`);if(block)goToBlock(block);}
     if(why){
-      const reason=why.closest(".unit").querySelector(".reason");
+      const reason=why.closest(".line").nextElementSibling;
       reason.hidden=!reason.hidden;
       why.setAttribute("aria-expanded",String(!reason.hidden));
     }

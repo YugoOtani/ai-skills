@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
 """タスクのJSONを、仕様とコードにつないでHTMLにする。
-エラー(HTMLを作らない): 決めた構造にない項目、実在しない場所、用語集にない語、仕様と合わない番号や観点、受け持つタスクのないテスト観点
+エラー(HTMLを作らない): 決めた構造にない項目、実在しない場所、用語集にない語、仕様と合わない番号や観点、受け持つタスクのないテスト観点、例のないwhat、whyの抜け
 警告(HTMLは作る): 個数や長さの目安、どのタスクにも出ない仕様、計画だけが触る場所
 使い方:
   build_tasks.py タスク.json タスク.html --repo リポジトリ [--spec 仕様のJSON] [--base onboardingのJSONかHTML] [--plan plan.json]
   build_tasks.py タスク.json --check --repo リポジトリ    HTMLを作らず、問題をJSONで出す
 --spec を省くと、タスク.json と同じ名前の仕様を .ai/docs/specs/ から探す"""
-import argparse, html, json, re, sys
+import argparse, html, json, re, subprocess, sys
 from collections import Counter
 from pathlib import Path
 
 from based_on import record_answers
 from comments import SLASH, mark_for
 from plan_places import places_in_plan
+from why_lines import extra_problem, source_problem, why_lines
 
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
 LINT = json.loads((ASSETS / "lint.json").read_text(encoding="utf-8"))
@@ -26,7 +27,8 @@ TERM = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 INNER_NAME = re.compile(r"\b[a-z0-9]+_[a-z0-9_]+\b|\b[A-Z][a-z0-9]+[A-Z]\w*|\w+::\w+|\w+\(\)")
 TASKS, KNOWLEDGE, FLOW, RELATED, FRAGILE = "タスク", "前提知識", "既存の処理", "関連する処理", "壊しやすいところ"
 OPEN = "未決"
-UNIT_SIZES = (2, 3, 4)  # まとまりの要素の数。why と例は省ける
+BLOCKS, WHY = "まとまり", "why"
+MAX_EXTRA_WHYS = 1  # 1つの場所で、決めた行のほかに足せるwhyの数
 
 errors, warnings = [], []
 
@@ -35,10 +37,6 @@ errors, warnings = [], []
 def text(value, where):
     if not isinstance(value, str) or not value.strip():
         errors.append(f"{where}: 空でない文字列にする")
-
-
-def anything(value, where):
-    """ほかで確かめてある値"""
 
 
 def number(value, where):
@@ -61,16 +59,6 @@ def many(item):
     return check
 
 
-def unit(value, where):
-    """[始まりの行, what, why, 例]。why と例は省ける。例だけを書くなら、why を null にする。終わりは次のまとまりの前まで"""
-    if not isinstance(value, list) or len(value) not in UNIT_SIZES:
-        errors.append(f"{where}: [始まりの行, what, why, 例] の並びで書く")
-        return
-    has_only_example = len(value) == max(UNIT_SIZES) and value[2] is None
-    for check, child in zip((number, text, anything if has_only_example else text, text), value):
-        check(child, where)
-
-
 def fields(required, optional=None):
     def check(value, where):
         if not isinstance(value, dict):
@@ -85,13 +73,15 @@ def fields(required, optional=None):
 
 
 # 矢印1本に、呼ばれる処理のコードを1つ持たせる。まとまりを省けるのは、前に出た処理と同じときだけ
-STEP = fields({"から": text, "へ": text, "すること": text, "場所": place}, {"まとまり": many(unit)})
+UNIT = fields({"行": number, "what": text, "例": text})
+REASON = fields({"行": number, "なぜ": text, "もと": many(text)})
+STEP = fields({"から": text, "へ": text, "すること": text, "場所": place}, {BLOCKS: many(UNIT), WHY: many(REASON)})
 STRUCTURE = fields({
     "コミット": text,
     TASKS: many(fields({"タスク": text, "仕様": many(text), "テスト観点": many(text), "読む": many(place)}, {"先に": many(text)})),
     KNOWLEDGE: many(fields({"問い": text, "答え": text})),
     FLOW: many(fields({"場面": text, "登場": many(text), "手順": many(STEP)}, {"短い名": text})),
-    RELATED: many(fields({"見出し": text, "場所": place, "まとまり": many(unit)})),
+    RELATED: many(fields({"見出し": text, "場所": place, BLOCKS: many(UNIT)}, {WHY: many(REASON)})),
     FRAGILE: many(fields({"すると": text, "起きること": text, "場所": place})),
 })
 
@@ -117,13 +107,14 @@ def line_range(value):
 
 
 def notes_of(blocks):
-    units = [unit for block in blocks for unit in block["まとまり"]]
-    return [value for unit in units for value in unit[1:3] if value] + [without_values(unit[3]) for unit in units if len(unit) > 3]
+    units = [unit for block in blocks for unit in block[BLOCKS]]
+    reasons = [reason["なぜ"] for block in blocks for reason in block.get(WHY, [])]
+    return [unit["what"] for unit in units] + [without_codes(value) for value in [unit["例"] for unit in units] + reasons]
 
 
-def without_values(example):
-    """例の `…` は、入力や出力の実際の値。用語集の名前ではないので、照らし合わせない"""
-    return CODE.sub(" ", example)
+def without_codes(value):
+    """例とwhyの `…` は、実際の値や、隣に見えているコードの名前。用語集の語ではないので、照らし合わせない"""
+    return CODE.sub(" ", value)
 
 
 def page_texts(data):
@@ -244,15 +235,50 @@ def check_repeated(steps):
     for step in steps:
         if "まとまり" in step:
             shown.add(step["場所"])
+        elif WHY in step:
+            errors.append(f"{FLOW}「{step['すること']}」: まとまりがないのに、whyがある。whyは、コードを載せる手順に書く")
         elif step["場所"] not in shown:
             errors.append(f"{FLOW}「{step['すること']}」: まとまりがない。省けるのは、前に同じ場所を載せたときだけ")
 
 
 def check_units(block):
     _, start, end = line_range(block["場所"])
-    starts = [unit[0] for unit in block["まとまり"]]
+    starts = [unit["行"] for unit in block[BLOCKS]]
     if not starts or starts[0] != start or starts != sorted(set(starts)) or starts[-1] > end:
         errors.append(f"{block['場所']}: まとまりは{start}行目から始め、{end}行目までの間に、行の順に書く")
+
+
+def check_whys(block, spec, repo):
+    """決めた行に、whyが1つずつあるか。ほかの行のwhyには、確かな根拠があるか"""
+    path, start, end = line_range(block["場所"])
+    lines = file_lines(path, repo)
+    wanted = {line for line in why_lines(path, lines) if start <= line <= end}
+    reasons = block.get(WHY, [])
+    given = [reason["行"] for reason in reasons]
+    if given != sorted(set(given)) or any(not start <= line <= end for line in given):
+        errors.append(f"{block['場所']}: whyは、場所の中の行に1つずつ、行の順に書く")
+        return
+    errors.extend(f"{path}:{line}: whyがない「{lines[line - 1].strip()}」" for line in sorted(wanted - set(given)))
+    extra = [reason for reason in reasons if reason["行"] not in wanted]
+    if len(extra) > MAX_EXTRA_WHYS:
+        errors.append(f"{block['場所']}: 決めた行のほかに足したwhyが{len(extra)}個ある。{MAX_EXTRA_WHYS}個までにする")
+    for reason in reasons:
+        where = f"{path}:{reason['行']}"
+        if not reason["もと"]:
+            errors.append(f"{where}: whyの「もと」が空。根拠が見つからなければ「推測」と書く")
+        elif reason in extra and extra_problem(reason["もと"]):
+            errors.append(f"{where}: {extra_problem(reason['もと'])}")
+        found = [source_problem(source, {q["番号"] for q in spec["仕様"]}, lambda name: len(file_lines(name, repo)), lambda commit: has_commit(repo, commit)) for source in reason["もと"]]
+        errors.extend(f"{where}: {problem}" for problem in found if problem)
+
+
+def file_lines(path, repo):
+    target = (repo / path).resolve()
+    return target.read_text(encoding="utf-8", errors="replace").splitlines() if target.is_relative_to(repo) and target.is_file() else []
+
+
+def has_commit(repo, commit):
+    return subprocess.run(["git", "-C", str(repo), "cat-file", "-e", f"{commit}^{{commit}}"], capture_output=True).returncode == 0
 
 
 def check_overlap(ranges):
@@ -339,11 +365,12 @@ def lint_block(block):
     where = block["場所"]
     _, start, end = line_range(where)
     count(where, range(start, end + 1), "ブロックの行数")
-    starts = [unit[0] for unit in block["まとまり"]] + [end + 1]
-    for unit, following in zip(block["まとまり"], starts[1:]):
-        count(f"{where} {unit[0]}行目から", range(unit[0], following), "まとまりの行数")
-        length(where, (unit[2] if len(unit) > 2 else "") or "", "why")
-        length(where, unit[3] if len(unit) > 3 else "", "例")
+    starts = [unit["行"] for unit in block[BLOCKS]] + [end + 1]
+    for unit, following in zip(block[BLOCKS], starts[1:]):
+        count(f"{where} {unit['行']}行目から", range(unit["行"], following), "まとまりの行数")
+        length(where, unit["例"], "例")
+    for reason in block.get(WHY, []):
+        length(where, reason["なぜ"], "why")
 
 
 def lint(data):
@@ -410,6 +437,7 @@ def check_content(data, spec, base, repo):
     check_repeated(steps_of(data))
     for block in blocks_of(data):
         check_units(block)
+        check_whys(block, spec, repo)
     check_overlap([line_range(block["場所"]) for block in blocks_of(data)])
     code = {value: read_code(value, repo) for value in places_of(data)}
     check_terms(page_texts(data), names_in(base["用語集"]), {line_range(value)[0] for value in places_of(data)})
