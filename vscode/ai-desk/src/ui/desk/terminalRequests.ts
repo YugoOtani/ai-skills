@@ -15,8 +15,13 @@ export class TerminalRequests {
   }
 
   async createFromRequest(request: string): Promise<void> {
+    // 複数行の依頼文は、ファイルに保存し、そのファイルの場所を示す1行の文に替える
     const target = requestTarget(this.root, request, new Date());
+
+    // 依頼文を残す .ai/ を、Gitの対象から外す
     await excludeAiFolder(this.root);
+
+    // 依頼文をもとに仕様を作るように頼む文を、ターミナルに入れる
     this.create("spec-qa", target);
   }
 

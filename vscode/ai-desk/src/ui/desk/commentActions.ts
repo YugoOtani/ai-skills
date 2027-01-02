@@ -51,23 +51,30 @@ export class CommentActions {
 
   /** まだ見ていない返事を、1つずつ開く */
   async openCodeReply(): Promise<void> {
+    // 選んでいる機能のコードに付いた、まだ見ていない返事を1つ開く
     const { feature } = this.selection;
     const [comment] = newCodeReplies(this.store, feature);
     if (comment) await this.openOnCode(feature!, comment);
   }
 
   private async openOnCode(feature: string, comment: Comment): Promise<void> {
+    // コメントを付けた計画の差分か今のコードを開き、やりとりを見せる
     if (comment.場所.画面 === PLAN_CODE) await this.openOnStep(this.store.planOf(feature), comment);
     else await this.code.openCommented(comment.場所);
     await this.notes.openTalk(comment.番号);
+
+    // 開いたコメントの返事を、利用者が見たことにする
     if (isReplied(comment)) this.store.record.markRepliesSeen(feature, [comment]);
     this.handlers.onSeen();
   }
 
   /** 変更前の側に付けたものは、行が右側と合わないので、最初に変わる行を見せる */
   private async openOnStep(plan: PlanView | undefined, comment: Comment): Promise<void> {
+    // コメントを付けた断片を、今の計画から探す
     const { ファイル: file, 行: lines, キー: key, 側: side } = comment.場所;
     const step = plan?.手順.find((candidate) => candidate.印 === key);
+
+    // コメントを付けた行の差分を見せる。断片が計画からなくなっていれば、コメントの最後の文を添えて警告する
     if (plan && step) await this.code.openStep(plan, step, file!, side === "前" ? undefined : lines![0]);
     else void vscode.window.showWarningMessage(`ai-desk: コメントを付けた断片が、計画にありません。${comment.やりとり.at(-1)!.文}`);
   }

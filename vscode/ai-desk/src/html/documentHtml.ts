@@ -10,6 +10,7 @@ const UNDECIDED = '<p class="sub">未決</p>';
 export const specHtml = (spec: any, writer: TextWriter): string => `<h1>${escapeHtml(spec.機能)}</h1>${spec.仕様.map((question: any, index: number) => questionHtml(question, index, writer)).join("")}`;
 
 function questionHtml(question: any, index: number, writer: TextWriter): string {
+  // 仕様の問いと答えを、番号を付けて書き換えられる文として出す。答えが決まっていなければ「未決」と出す
   const pathOf = (field: string): TextPath => ["仕様", itemAt(index, question, "番号"), field];
   const answer = question.答え === undefined ? UNDECIDED : writer.block(question.答え, "main", pathOf("答え"));
   return numberedHtml(question.番号, question.番号, `${writer.block(question.問い, "sub", pathOf("問い"))}${answer}`);
@@ -18,17 +19,21 @@ function questionHtml(question: any, index: number, writer: TextWriter): string 
 export const testsHtml = (spec: any, writer: TextWriter): string => spec.テスト観点.map((viewpoint: any, index: number) => viewpointHtml(viewpoint, index, writer)).join("");
 
 function viewpointHtml(viewpoint: any, index: number, writer: TextWriter): string {
+  // テスト観点の文と選択肢を、番号を付けて出す
   const choices = choicesHtml(viewpoint, index, writer); // 用語の印は最初の1回だけ付く。観点の文より、選択肢に付ける
   const text = writer.block(viewpoint.観点, "main", ["テスト観点", itemAt(index, viewpoint), "観点"]);
   return numberedHtml(`${index + 1}番`, index + 1, `${text}${choices}`);
 }
 
 function choicesHtml(viewpoint: any, index: number, writer: TextWriter): string {
+  // テスト観点の選択肢を、選んだ案がわかるボタンにする
   const choices: [string, string][] = viewpoint.選択肢 ?? [];
   const buttons = choices.map((choice, order) => {
     const pathOf = (field: number): TextPath => ["テスト観点", itemAt(index, viewpoint, "観点"), "選択肢", itemAt(order, choice, 1 - field), field];
     return choiceHtml(choice, viewpoint.選んだ案 === choice[0], index, pathOf, writer);
   });
+
+  // 選択肢のあるテスト観点にだけ、ボタンを1つだけ選べる組として出す
   return buttons.length ? `<div class="choices" role="radiogroup">${buttons.join("")}</div>` : "";
 }
 

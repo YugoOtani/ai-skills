@@ -33,7 +33,10 @@ export const whysOf = (view: PlanView, step: Step, file: ChangedFile): StepWhy[]
 
 /** 採用した断片のwhy。行は、断片を当てた時点のもの */
 export function adoptedWhys(view: PlanView | undefined): AdoptedWhy[] {
+  // 採用した断片に絞る
   const adopted = (view?.手順 ?? []).filter((step) => view!.採用.includes(step.印));
+
+  // 採用した断片が変えたすべてのファイルから、変更した理由を集める
   return adopted.flatMap((step) => step.ファイル.flatMap((file) => adoptedWhysIn(view!, step, file)));
 }
 
@@ -44,17 +47,23 @@ function adoptedWhysIn(view: PlanView, step: Step, file: ChangedFile): AdoptedWh
 
 // ---- 文 ----
 function whyText(statement: Statement, view: PlanView): vscode.MarkdownString {
+  // 変更した理由の下に、根拠を並べる
   const text = new vscode.MarkdownString(statement.なぜ);
   const sources = (statement.もと ?? []).map((source) => `- ${sourceText(source, view)}`);
   if (sources.length) text.appendMarkdown(`\n\n${sources.join("\n")}`);
+
+  // 根拠を押すと、元のコードが開くようにする
   text.isTrusted = { enabledCommands: [OPEN_SOURCE] };
   return text;
 }
 
 /** 根拠は、コードの場所か、仕様の番号か、そのほかの文 */
 function sourceText(source: string, view: PlanView): string {
+  // コードの場所を示す根拠は、押すとそのコードが開くリンクにする
   const place = SOURCE_PLACE.exec(source);
   if (place) return sourceLink(source, [view.作業場所, place[1], Number(place[2]), Number(place[3])]);
+
+  // 仕様の番号を示す根拠には、問いと答えを添える。そのほかの根拠は、書かれた文のまま出す
   const [question, answer] = view.仕様[source] ?? [];
   return question ? `${source}: ${question} **${answer}**` : source;
 }

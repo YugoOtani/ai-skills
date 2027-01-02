@@ -16,7 +16,10 @@ export const isBeforeSide = (uri: vscode.Uri): boolean => uri.query.endsWith("^"
 
 /** リポジトリの一番上からのパス。リポジトリの外なら undefined */
 export function fileOf(uri: vscode.Uri, root: string): string | undefined {
+  // 計画の差分では、差分のもとになったファイルのパスを使う
   if (uri.scheme === PLAN_SCHEME) return baseOf(uri).file;
+
+  // リポジトリの中にある普通のファイルだけを、リポジトリの一番上からのパスで表す
   const file = path.relative(root, uri.fsPath);
   const isInside = uri.scheme === "file" && !file.startsWith(OUTSIDE) && !path.isAbsolute(file);
   return isInside ? file.split(path.sep).join("/") : undefined;

@@ -42,11 +42,16 @@ export class CodeNotes implements vscode.Disposable, vscode.CodeLensProvider {
   private isShown: boolean;
 
   constructor(private readonly root: string, lines: DocumentLines, private readonly memory: vscode.Memento, private readonly handlers: NoteHandlers) {
+    // コードのそばに説明とコメントの枠を出し、枠の中でwhyを書き換えられるようにする
     this.explained = new ExplainedCode(root, lines);
     this.threads = new NoteThreads(createController());
     this.whyEdits = new WhyEdits(this.threads, handlers.onEdit, (document) => this.sync(document));
+
+    // コードのそばの説明を出すか消すかを、利用者が前に選んだ状態に戻す
     this.isShown = memory.get(NOTES_SHOWN, true);
     setContext(NOTES_SHOWN, this.isShown);
+
+    // ファイルの開閉や編集と、利用者の操作に、コードのそばの説明を合わせる
     this.registrations = [vscode.languages.registerCodeLensProvider({ scheme: "file" }, this), ...this.watchDocuments(), ...this.registerCommands()];
   }
 
@@ -96,9 +101,12 @@ export class CodeNotes implements vscode.Disposable, vscode.CodeLensProvider {
   }
 
   private async toggle(isShown: boolean): Promise<void> {
+    // コードのそばの説明とコメントを、まとめて出すか消す
     this.isShown = isShown;
     setContext(NOTES_SHOWN, isShown);
     this.redraw();
+
+    // 説明を出すか消すかの選択を、VS Codeを開き直しても残す
     await this.memory.update(NOTES_SHOWN, isShown);
   }
 
@@ -108,17 +116,27 @@ export class CodeNotes implements vscode.Disposable, vscode.CodeLensProvider {
   }
 
   private redraw(): void {
+    // 説明のあるファイルにだけ、説明の表示を切り替えるアイコンを出す
     setContext(EXPLAINED_FILES, this.explained.files);
+
+    // 開いているすべてのファイルで、行の上の説明と行の下の枠を今の内容にする
     this.lensChange.fire();
     vscode.workspace.textDocuments.forEach((document) => void this.sync(document));
   }
 
   /** 枠を、今のデータと文に合わせる。待つ間に文が変わったら、次の回に任せる */
   private async sync(document: vscode.TextDocument): Promise<void> {
+    // リポジトリの外のファイルには、説明やコメントの枠を出さない
     if (fileOf(document.uri, this.root) === undefined) return;
+
+    // 説明が付く行を、今のファイルの文に合わせて決める
     const { version } = document;
     const entries = this.isShown ? await this.explained.entriesIn(document) : [];
+
+    // 行を決めている間にファイルが閉じられるか編集されたら、古い位置に枠を出さない
     if (document.isClosed || document.version !== version) return;
+
+    // 説明とコメントの枠を、決まった行に出す。説明を消しているときは、枠もすべて消す
     this.threads.show(document, this.isShown ? [...boxesOf(entries), ...this.explained.talkBoxesIn(document)] : []);
   }
 
@@ -136,17 +154,25 @@ export class CodeNotes implements vscode.Disposable, vscode.CodeLensProvider {
   // ---- コメント ----
   /** 行を選んでいなければ、カーソルのある行に付ける。枠の入力欄にはフォーカスを移せず、文字がコードに入るので使わない */
   async compose({ document, selection }: vscode.TextEditor): Promise<void> {
+    // コメントを付ける場所を、利用者が選んでいる行に決める。選んでいなければ、カーソルのある行に決める
     const place = this.explained.placeOf(document, selection.start.line, lastLineOf(selection));
+
+    // 利用者に、直してほしいことを書いてもらう。空のままか、やめたときは、コメントを付けない
     const text = await vscode.window.showInputBox({ title: codePlace(place.ファイル!, ...place.行!), placeHolder: ASK, ignoreFocusOut: true });
     if (!text?.trim()) return;
+
+    // 付けたコメントが見えるように、コードのそばの説明を出した状態にして、コメントを残す
     await this.ensureShown();
     this.handlers.onAdd(place, text);
   }
 
   /** 一覧から選んだコメントの枠を開く */
   async openTalk(number: number): Promise<void> {
+    // 選んだコメントの枠が、開いているファイルに出ている状態にする
     await this.ensureShown();
     await Promise.all(vscode.workspace.textDocuments.map((document) => this.sync(document)));
+
+    // 選んだコメントのやりとりを、読めるように開く
     this.threads.expandTalk(number);
   }
 
@@ -167,6 +193,9 @@ function createController(): vscode.CommentController {
 }
 
 function lensOf({ kind, lineNow, text, origin }: LocatedRemark): vscode.CodeLens {
+  // 説明の文を行の上に出し、壊しやすいところには警告の印を付ける
   const title = `${kind === "注意" ? WARNING_ICON : ""}${text.replace(/`/g, "").replace(/\$\(/g, "\\$(")}`;
+
+  // 書き換えられる説明は、行の上の文を押すと書き換えられるようにする
   return new vscode.CodeLens(new vscode.Range(lineNow - 1, 0, lineNow - 1, 0), { title, command: origin ? EDIT_WHAT : "", arguments: [origin], tooltip: text });
 }

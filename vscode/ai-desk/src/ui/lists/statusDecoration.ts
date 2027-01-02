@@ -29,7 +29,10 @@ function tooltipOf({ problems, old }: Status, fullName: string | undefined): str
 
 export const statusDecorations: vscode.FileDecorationProvider = {
   provideFileDecoration(uri) {
+    // 一覧の行でないものと、知らせる状態のない行には、印を付けない
     if (uri.scheme !== STATUS_SCHEME || !uri.query) return undefined;
+
+    // 未作成の画面は薄い文字にし、問題あり・古い・未読の画面には印と色を付ける
     if (uri.query === MISSING) return { color: MISSING_COLOR };
     return { badge: uri.query.slice(0, MAX_MARKS), color: uri.query.startsWith(PROBLEM_MARK) ? PROBLEM_COLOR : UNREAD_COLOR };
   },

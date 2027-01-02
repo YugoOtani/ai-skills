@@ -52,6 +52,7 @@ export class ScreenPanel implements vscode.Disposable {
 
   /** 新しく開いた画面を出す。左の一覧を続けて押せるように、フォーカスは移さない */
   open(page: Page): void {
+    // 成果物の画面を、いつも1枚だけ使って出す。ほかのタブの裏にあれば前に出す
     this.panel ??= this.create();
     this.update(page);
     if (!this.panel.visible) this.panel.reveal(this.panel.viewColumn, true);
@@ -59,6 +60,7 @@ export class ScreenPanel implements vscode.Disposable {
 
   /** 今の画面の中身だけを変える */
   update(page: Page): void {
+    // 開いている画面の見出しと中身を、新しいものに替える
     if (!this.panel) return;
     this.page = page;
     this.panel.title = page.title;
@@ -67,9 +69,12 @@ export class ScreenPanel implements vscode.Disposable {
 
   /** コードだけを見せるために閉じる。本人が閉じたときと違い、onClose は呼ばない */
   async close(): Promise<void> {
+    // 本人が画面を閉じたときの動きが起きないように、先に画面を手放す
     const { panel } = this;
     if (!panel) return;
     this.panel = undefined;
+
+    // 画面のタブを閉じる
     const tab = screenTab();
     if (tab) await vscode.window.tabGroups.close(tab, true); // 列が消えるまで待つ。待たないと、消える列にコードが開く
     else panel.dispose();
@@ -102,11 +107,16 @@ export class ScreenPanel implements vscode.Disposable {
   }
 
   private create(): vscode.WebviewPanel {
+    // 成果物の画面を、フォーカスを移さずに左の列に作る
     const options = { enableScripts: true, localResourceRoots: [this.media], retainContextWhenHidden: true };
     const panel = vscode.window.createWebviewPanel(VIEW_TYPE, "", { viewColumn: vscode.ViewColumn.One, preserveFocus: true }, options);
+
+    // 画面での操作、画面が見えるようになったこと、画面が閉じられたことに、気づけるようにする
     panel.webview.onDidReceiveMessage((message: Press | "ready") => this.receive(panel, message));
     panel.onDidChangeViewState(() => this.noticeVisible());
     panel.onDidDispose(() => this.forget(panel));
+
+    // 中身を受け取れる状態の、空の画面を出す
     panel.webview.html = frameHtml(panel.webview, this.media);
     this.wasVisible = true;
     return panel;
@@ -119,13 +129,17 @@ export class ScreenPanel implements vscode.Disposable {
   }
 
   private noticeVisible(): void {
+    // 隠れていた画面がまた見えるようになったときだけ、そのことを知らせる
     const isShown = this.visible && !this.wasVisible;
     this.wasVisible = this.visible;
     if (isShown) this.handlers.onVisible();
   }
 
   private forget(panel: vscode.WebviewPanel): void {
+    // 拡張がコードだけを見せるために閉じた画面では、閉じたことを知らせない
     if (this.panel !== panel) return;
+
+    // 本人が画面を閉じたことを知らせる
     this.panel = undefined;
     this.handlers.onClose();
   }
@@ -133,9 +147,12 @@ export class ScreenPanel implements vscode.Disposable {
 
 /** 中身の入っていない枠。中身は、あとから postMessage で送る */
 function frameHtml(webview: vscode.Webview, media: vscode.Uri): string {
+  // 画面で動くスクリプトを拡張のものだけに限り、外部からの読み込みを禁じる
   const nonce = randomBytes(16).toString("hex");
   const urlOf = (name: string) => webview.asWebviewUri(vscode.Uri.joinPath(media, name));
   const policy = `default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'`;
+
+  // 中身をあとから受け取って出す、空の画面を作る
   return `<!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}">
 <link rel="stylesheet" href="${urlOf("screen.css")}"></head>

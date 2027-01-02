@@ -36,17 +36,25 @@ export class ScreenTree implements vscode.TreeDataProvider<ScreenNode> {
   }
 
   nodeOf(screen: string, child?: string): ScreenNode | undefined {
+    // 指定された画面の行を、選んでいる機能の一覧から見つける
     const row = this.rows().find((candidate) => candidate.screen.name === screen);
     if (child === undefined) return row && { kind: "画面", row };
+
+    // 指定された項目の行を、左の一覧で画面の行の下に並ぶ項目から見つける
     const found = row?.children.find((candidate) => candidate.name === child);
     return row && found && { kind: "項目", row, child: found };
   }
 
   getTreeItem(node: ScreenNode): vscode.TreeItem {
+    // 下に項目が並ぶ行は開閉できるフォルダにし、項目のない行は押すと画面が開くようにする
     const hasChildren = this.getChildren(node).length > 0;
     const item = hasChildren ? folderItem(labelOfNode(node)) : openingItem(node);
     item.id = this.idOf(node); // 開閉はVS Codeが id ごとに覚える。変えると、閉じて位置がずれる
+
+    // 古くなった画面の行に、作り直すアイコンを出す
     if (node.kind === "画面" && node.row.status.old) item.contextValue = "old";
+
+    // 行に、未作成・未読・古い・問題ありの印を付ける。項目の行では、省かない名前も見られるようにする
     decorate(item, item.id, statusOf(node), node.kind === "項目" ? shownName(node.child.name) : undefined);
     return item;
   }
@@ -83,6 +91,7 @@ const labelOfNode = (node: ScreenNode): string => shownName(node.kind === "画�
 const statusOf = (node: ScreenNode): Status => (node.kind === "画面" ? node.row.status : node.child.status);
 
 function iconOf(node: ScreenNode): string {
+  // 画面の種類か、計画のまとまりの種類に合ったアイコンを選ぶ。決まったアイコンのない項目は、コードのアイコンにする
   const screen = node.row.screen.name;
   if (node.kind === "画面") return SCREEN_ICONS[screen];
   return (screen === PLAN ? GROUP_ICONS[node.child.name] : undefined) ?? CODE_ICON;

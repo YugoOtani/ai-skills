@@ -5,7 +5,10 @@ export class SaveQueue {
 
   /** 前の保存が失敗していても、次は始める */
   run<T>(save: () => Promise<T>): Promise<T> {
+    // 前の保存が終わってから、新しい保存を始める
     const saving = this.last.then(save);
+
+    // この保存が失敗しても、次の保存を始められるようにする
     this.last = saving.catch(() => undefined);
     return saving;
   }

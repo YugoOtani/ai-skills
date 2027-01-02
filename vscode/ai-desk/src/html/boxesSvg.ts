@@ -46,17 +46,25 @@ const TIP = '<defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" marker
 
 /** pathOf は、矢印の文までの道順 */
 export function boxesSvg(boxes: Box[], edges: Edge[], pathOf: (index: number) => TextPath): string {
+  // 図に出す箱の置き場所と、図全体の大きさを決める
   const placed = new Map(boxes.map((box) => [box.name, place(box)]));
   const all = [...placed.values()];
   const { width, height } = sizeOf(all);
+
+  // 箱どうしの関係を、矢印と矢印の文で表す
   const lines = edges.map((edge, index) => edgeSvg(placed.get(edge[0])!, placed.get(edge[1])!, edge[2], isPaired(edge, edges), pathOf(index))).join("");
+
+  // 境界の枠、矢印、箱を、1つの図に重ねる
   return `<svg class="boxes" viewBox="0 0 ${width} ${height}" style="max-width:${width}px">${TIP}${frameSvg(all)}${lines}${all.map(boxSvg).join("")}</svg>`;
 }
 
 // ---- 置き場所 ----
 function place(box: Box): Placed {
+  // 箱の置き場所を、解説で決められた段と列に合わせる
   const x = PADDING + BOX_WIDTH / 2 + (box.column - 1) * CELL.width;
   const y = PADDING + FIRST_ROW + (box.row - 1) * CELL.height;
+
+  // 箱の大きさを、人の絵か、項目の数に合わせる
   if (box.kind === "人") return { ...box, x, y, ...PERSON_SIZE };
   return { ...box, x, y, width: BOX_WIDTH, height: box.fields ? FIELDS_BASE + box.fields.length * FIELD_LINE : BOX_HEIGHT };
 }
@@ -72,8 +80,11 @@ const isPaired = ([from, to]: Edge, edges: Edge[]): boolean => edges.some((edge)
 
 /** 行きと帰りの2本があるときは、重ならないように横へずらす */
 function edgeSvg(from: Placed, to: Placed, label: string, paired: boolean, path: TextPath): string {
+  // 矢印の両端を箱のふちに合わせ、逆向きの矢印もあるときは、2本が重ならないように横へずらす
   const [start, end] = [edgePoint(from, to), edgePoint(to, from)];
   const shift = paired ? sideShift(start, end) : { x: 0, y: 0 };
+
+  // 矢印の線に、矢印の文があれば添える
   const line = `<line class="edge" marker-end="url(#tip)" x1="${start.x + shift.x}" y1="${start.y + shift.y}" x2="${end.x + shift.x}" y2="${end.y + shift.y}"/>`;
   return `${line}${label ? edgeLabelSvg(start, end, shift, label, path) : ""}`;
 }
@@ -92,6 +103,7 @@ function sideShift(start: Point, end: Point): Point {
 }
 
 function edgeLabelSvg(start: Point, end: Point, shift: Point, label: string, path: TextPath): string {
+  // 矢印の文を矢印の中ほどに置き、水平な矢印では線に重ならないように上へずらす
   const isLevel = Math.abs(end.y - start.y) < 1;
   const x = (start.x + end.x) / 2 + shift.x * LABEL_SHIFT;
   const y = (start.y + end.y) / 2 + shift.y + (isLevel ? -7 : 4);
@@ -103,8 +115,11 @@ const centered = (x: number, y: number, text: string, className = "", attributes
 // ---- 箱 ----
 /** 境界の枠 */
 function frameSvg(all: Placed[]): string {
+  // 境界の中に入る箱がなければ、境界の枠を出さない
   const inside = all.filter((box) => box.inside);
   if (!inside.length) return "";
+
+  // 境界の枠を、境界の中に入るすべての箱が収まる大きさにする
   const [xs, ys] = [inside.map((box) => box.x), inside.map((box) => box.y)];
   const x = Math.min(...xs) - BOX_WIDTH / 2 - FRAME_GAP;
   const y = Math.min(...ys) - BOX_HEIGHT / 2 - FRAME_GAP;
@@ -114,8 +129,13 @@ function frameSvg(all: Placed[]): string {
 }
 
 function boxSvg(box: Placed): string {
+  // 人は、箱でなく人の絵で表す
   if (box.kind === "人") return personSvg(box);
+
+  // 箱に、名前と、項目があれば項目を出す
   const body = `${outlineSvg(box)}${box.fields ? fieldsSvg(box, box.fields) : centered(box.x, box.y + 5, box.name, "bold")}`;
+
+  // ソースファイルに説明がある箱は、押すとその説明へ移れるようにする
   return box.linked ? `<g class="linked" tabindex="0" role="link" data-module="${escapeHtml(box.name)}">${body}</g>` : body;
 }
 

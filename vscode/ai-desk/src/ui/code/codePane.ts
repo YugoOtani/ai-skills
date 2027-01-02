@@ -40,18 +40,24 @@ export class CodePane implements vscode.Disposable {
   // ---- 列の入れ替え ----
   /** コードだけを見ていた列に画面を開くとき、コードを右の列へ移す */
   async makeRoom(openScreen: () => void): Promise<void> {
+    // 成果物の画面を左の列に開く。左の列にコードが出ていなければ、コードは移さない
     const { last } = this;
     const tab = last && shownTab(last.uri, vscode.ViewColumn.One);
     openScreen();
     if (!last || !tab) return;
+
+    // 左の列に出ていたコードを、右の列へ移す
     await last.reopen(); // 先に右で開く。保存していない変更があっても、閉じるときに聞かれない
     await vscode.window.tabGroups.close(tab, true);
   }
 
   /** 画面を閉じたあと、コードを左の列に開く。左に別のファイルがあって右の列が残れば、前のコードは閉じる */
   async openAlone(place: CodePlace): Promise<void> {
+    // 画面を閉じて空いた左の列に、コードを開く
     const old = this.last && shownTab(this.last.uri, vscode.ViewColumn.Two);
     await this.openPlace(place);
+
+    // 右の列に残った前のコードを閉じる。保存していない変更があれば、閉じない
     if (old && !old.isDirty) await vscode.window.tabGroups.close(old, true);
   }
 
@@ -63,33 +69,45 @@ export class CodePane implements vscode.Disposable {
 
   /** コメントを付けた行。文が動いていれば付いていき、なければ元の行を見せる */
   async openCommented({ ファイル: file, 行: lines, 文: text }: CommentPlace): Promise<void> {
+    // コメントを付けた文が、今のファイルのどの行にあるかを決める。文がなければ元の行にする
     const [first, last] = lines!;
     const document = await vscode.workspace.openTextDocument(this.uriOf(file!));
     const start = findBlock(document.getText().split("\n"), text, first) ?? Math.min(first, document.lineCount);
+
+    // コメントを付けたときと同じ行数のコードを見せる
     await this.openPlace({ file: file!, start, end: start + last - first });
   }
 
   /** 計画で変わらない場所は、リポジトリの今のコードを見せる */
   async openCurrent(place: PlanPlace): Promise<void> {
+    // 計画の図の場所が、今のファイルのどの行にあるかを決める。見つからなければ、ファイルの先頭にする
     const document = await vscode.workspace.openTextDocument(this.uriOf(place.ファイル));
     const found = document.getText().split(/\r?\n/).findIndex((text) => text.trim() === place.先頭.trim());
     const start = Math.max(found, 0) + 1;
+
+    // 図の場所のコードを、リポジトリの今のファイルで見せる
     await this.openPlace({ file: place.ファイル, start, end: start + place.コード.length - 1 });
   }
 
   // ---- 計画 ----
   /** line は、差分の右側で見せる行。なければ、最初に変わる行 */
   async openStep(view: PlanView, step: Step, fileName: string, line?: number): Promise<void> {
+    // 断片の差分を見せるファイルを決める。指定されたファイルを断片が変えていなければ、断片の最初のファイルにする
     const file = step.ファイル.find((changed) => changed.ファイル === fileName) ?? step.ファイル[0];
     this.openedStep = { work: view.作業場所, key: step.印, file: file.ファイル };
+
+    // 断片の差分を、変更した理由と一緒に見せる
     this.showWhys(view, step, file);
     await this.show(afterUri(view, step, file), () => this.showDiff(view, step, file, line ?? firstChangedLine(file)));
   }
 
   /** 計画が読み直されたら、開いている差分のwhyも新しくする */
   refreshWhys(view: PlanView | undefined): void {
+    // 開いている差分が、読み直した計画のものでなければ、whyを変えない
     const { openedStep: opened } = this;
     if (!opened || view?.作業場所 !== opened.work) return;
+
+    // 読み直した計画にも同じ断片が残っていれば、開いている差分のwhyを新しくする
     const step = view.手順.find((candidate) => candidate.印 === opened.key);
     const file = step?.ファイル.find((changed) => changed.ファイル === opened.file);
     if (step && file) this.showWhys(view, step, file);
@@ -101,7 +119,10 @@ export class CodePane implements vscode.Disposable {
 
   /** whyの根拠は、計画を作り始めたときの行番号で書かれている */
   private async openBase(work: string, file: string, first: number, last: number): Promise<void> {
+    // whyの根拠になったコードを、計画を作り始めた時点のファイルで用意する
     const document = await vscode.workspace.openTextDocument(committedUri({ work, revision: BASE, file }));
+
+    // 根拠の行を選んだ状態で見せる
     const selection = new vscode.Range(first - 1, 0, last - 1, Number.MAX_SAFE_INTEGER);
     await this.show(document.uri, async () => void (await vscode.window.showTextDocument(document, { viewColumn: this.column, preview: true, selection })));
   }
@@ -118,7 +139,10 @@ export class CodePane implements vscode.Disposable {
   }
 
   private async showLines(file: string, start: number, end: number): Promise<void> {
+    // 指定された範囲のコードを開く
     const editor = await vscode.window.showTextDocument(this.uriOf(file), this.openOptions(start));
+
+    // 指定された範囲の行だけに色を付け、見える位置に出す。ファイルの終わりを超える行は除く
     const lastLine = Math.min(end, editor.document.lineCount) - 1;
     const range = new vscode.Range(start - 1, 0, Math.max(lastLine, start - 1), 0);
     this.highlightOnly(editor, range);
@@ -146,6 +170,7 @@ export class CodePane implements vscode.Disposable {
 
 /** その列の一番前に出ているタブが、このファイルか差分なら返す */
 function shownTab(uri: vscode.Uri, column: vscode.ViewColumn): vscode.Tab | undefined {
+  // エディタの指定された列で、指定されたファイルか差分が一番前に出ているかを確かめる
   const tab = vscode.window.tabGroups.all.find((group) => group.viewColumn === column)?.activeTab;
   return tab && uriOfTab(tab)?.toString() === uri.toString() ? tab : undefined;
 }

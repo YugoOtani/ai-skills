@@ -48,15 +48,23 @@ export class Desk implements vscode.Disposable {
 
   constructor(private readonly root: string, memory: vscode.Memento, extension: vscode.Uri) {
     const lines = new DocumentLines();
+
+    // 成果物の読み込みと、利用者がどの機能を選んでいるかを用意する
     this.store = new ArtifactStore(root, toolsInSettings());
     this.selection = new FeatureSelection(this.store, memory);
+
+    // 左の一覧、ターミナルへの入力、コードのそばの説明、成果物の画面を用意する
     this.lists = new DeskLists(this.store, this.selection);
     this.terminal = new TerminalRequests(root, this.selection);
     this.notes = this.createNotes(lines, memory);
     this.code = new CodePane(root, this.notes);
     this.display = this.createDisplay(lines, vscode.Uri.joinPath(extension, "media"));
+
+    // コメントの操作と、計画の断片の採否を受け付けられるようにする
     this.comments = new CommentActions(this.store, this.selection, this.display, this.code, this.notes, { onChanged: () => this.refreshRecords(), onSeen: () => this.lists.refresh() });
     this.steps = new StepActions(this.store, this.selection, this.saves, () => this.refreshRecords());
+
+    // 利用者の操作、カーソルの動き、.ai/ のファイルの変化に、表示を合わせる
     this.disposables = [
       this.lists,
       this.display,
@@ -69,8 +77,13 @@ export class Desk implements vscode.Disposable {
   }
 
   async start(): Promise<void> {
+    // 拡張のメニューと一覧を使えるようにする
     setContext(ACTIVE, true);
+
+    // .ai/ があるリポジトリでは、.ai/ をGitの対象から外す
     if (this.store.files.exists) await excludeAiFolder(this.root);
+
+    // 成果物を読み込み、なくなった機能の選択を外して、画面と一覧に出す
     await this.store.loadAll(this.selection.feature);
     this.selection.forgetMissing();
     this.refresh();
@@ -148,14 +161,18 @@ export class Desk implements vscode.Disposable {
   }
 
   private async openNode(node: ScreenNode): Promise<void> {
+    // 利用者が一覧で押した画面か項目を、選んでいる機能の成果物から開く
     const child = node.kind === "項目" ? node.child.name : undefined;
     await this.display.open({ kind: "成果物", feature: this.selection.feature!, screen: node.row.screen.name, child });
   }
 
-  /** 画面を操作していれば画面の文に、そうでなければエディタの行に付ける */
+  /** 直してほしいことを書く欄を開く */
   private composeComment(): void {
+    // エディタのコードにコメントを付けられるのは、機能を選んでいて、リポジトリの中のファイルを開いているときに限る
     const editor = vscode.window.activeTextEditor;
     const canCommentOnCode = editor && this.selection.feature !== undefined && fileOf(editor.document.uri, this.root) !== undefined;
+
+    // 利用者が成果物の画面を操作していれば画面の文に、そうでなければコードの行に、コメントを書けるようにする
     if (this.display.active) this.display.compose();
     else if (canCommentOnCode) void reportErrors(() => this.notes.compose(editor));
   }
@@ -165,7 +182,10 @@ export class Desk implements vscode.Disposable {
   }
 
   private followCursor({ document, selection }: vscode.TextEditor): void {
+    // リポジトリの外のファイルでカーソルが動いても、図の印を変えない
     if (fileOf(document.uri, this.root) === undefined) return;
+
+    // カーソルがある行の処理に当たる矢印を、図の中で示す
     void reportErrors(() => this.display.follow({ document, line: selection.active.line + 1 }));
   }
 
@@ -174,8 +194,11 @@ export class Desk implements vscode.Disposable {
   }
 
   private async saveAndReload(target: EditTarget, change: TextChange): Promise<Outcome> {
+    // 利用者が書き換えた文を、成果物に保存する
     const outcome = await saveEdit(this.store, target, change);
     if (outcome.kind !== "保存した") return outcome;
+
+    // 保存できたら、書き換え後の成果物を画面と一覧に出す
     await this.store.reload(target.feature);
     this.refreshRecords();
     return outcome;
@@ -183,8 +206,11 @@ export class Desk implements vscode.Disposable {
 
   // ---- 新しくする ----
   private async reload(changes: Change[]): Promise<void> {
+    // 変わった成果物だけを読み直す。全体に関わる変化があれば、すべての成果物を読み直す
     if (changes.some((change) => change.kind === "全部")) await this.store.loadAll(this.selection.feature);
     else await Promise.all(changedFeatures(changes).map((name) => this.store.load(name, () => this.refresh())));
+
+    // 読み直した成果物と、コメントなどの記録を、画面と一覧に出す
     this.store.refreshRecords();
     this.selection.forgetMissing();
     this.refresh();
@@ -207,19 +233,27 @@ export class Desk implements vscode.Disposable {
     this.notes.show(this.explained());
   }
 
-  /** 場面や処理を開いている間は、採用した断片のwhyを出さない */
+  /** コードのそばに出す、選んでいる機能の説明とコメント */
   private explained(): Explained | undefined {
+    // 機能を選んでいなければ、コードのそばに説明を出さない
     const { feature } = this.selection;
     if (feature === undefined) return undefined;
+
+    // 場面や処理を開いている間は、今あるコードの説明に絞り、採用した断片のwhyを出さない
     const focus = this.display.focusIn(feature);
     const adopted = focus ? [] : adoptedWhys(this.store.planOf(feature));
+
+    // 選んでいる機能の、コードのそばに出す説明とコメントを集める
     return { feature, tasks: this.store.feature(feature)?.sources.タスク.data, notes: this.store.notesOf(feature), comments: this.store.commentsOf(feature), adopted, focus };
   }
 
   /** エディタの右上に出す、採否のアイコン */
   private showDecisions(): void {
+    // 計画の断片の差分を、未決・採用・不採用に分ける
     const { feature } = this.selection;
     const uris = urisByDecision(this.store.planOf(feature), feature === undefined ? [] : this.store.commentsOf(feature));
+
+    // 開いている差分の採否に合わせて、エディタの右上のアイコンを、採用と不採用か、取り消しに切り替える
     setContext(UNDECIDED_STEPS, uris.未決);
     setContext(ADOPTED_STEPS, uris.採用);
     setContext(REJECTED_STEPS, uris.不採用);
@@ -227,6 +261,7 @@ export class Desk implements vscode.Disposable {
 }
 
 function toolsInSettings(): Tools {
+  // 利用者の設定から、Pythonの実行コマンドとスキルの置き場所を決める。置き場所の「~」はホームフォルダとみなす
   const settings = vscode.workspace.getConfiguration("aiDesk");
   return { python: settings.get("pythonPath", "python3"), skills: settings.get("skillsPath", "").replace(HOME, os.homedir()) };
 }

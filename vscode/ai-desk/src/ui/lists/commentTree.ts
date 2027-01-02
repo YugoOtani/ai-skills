@@ -30,13 +30,18 @@ export class CommentTree implements vscode.TreeDataProvider<ListedComment> {
   }
 
   getTreeItem(listed: ListedComment): vscode.TreeItem {
+    // コメントの行に、本人が最後に書いた文と、コメントを付けた場所を出す
     const { name, comment } = listed;
     const item = new vscode.TreeItem(commentLabel(comment));
     item.id = `${encodeURIComponent(name)}/${comment.番号}`;
     item.description = placeLabel(comment);
     item.tooltip = commentDetail(comment);
+
+    // 未対応か返事ありかを、アイコンの色で示す。AIの返事がないコメントには消す操作を、あるコメントには閉じる操作を出す
     item.iconPath = isReplied(comment) ? REPLIED_COMMENT : OPEN_COMMENT;
     item.contextValue = isUnanswered(comment) ? "asked" : "answered";
+
+    // コメントの行を押すと、コメントを付けた場所が開くようにする
     item.command = { command: "aiDesk.openComment", title: "開く", arguments: [listed] };
     return item;
   }

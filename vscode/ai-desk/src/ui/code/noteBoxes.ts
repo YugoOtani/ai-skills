@@ -40,7 +40,10 @@ export interface BoxEntry {
 
 /** 同じ行に何枚も重ねると選べないので、1つの枠にまとめる。同じ中身が2か所にあれば、順番で区別する */
 export function boxesOf(entries: BoxEntry[]): NoteBox[] {
+  // 同じ行に付く説明を、1つの枠にまとめる
   const groups = groupsByLine(entries);
+
+  // 中身が同じ枠どうしも別の枠として扱えるように、枠の中身と順番で見分ける
   const texts = groups.map(textOf);
   const orderOf = (index: number) => texts.slice(0, index).filter((text) => text === texts[index]).length;
   return groups.map((group, index) => ({ key: `${orderOf(index)}${texts[index]}`, start: group[0].start, end: group[0].end, comments: group.map((entry) => entry.comment) }));
@@ -60,7 +63,10 @@ export const whyComment = (body: vscode.MarkdownString, why: WhyOrigin, name: Re
 export const noteComment = (note: KeptNote): BoxComment => ({ ...shownComment(note.問い, new vscode.MarkdownString(note.答え)), contextValue: "note", note });
 
 export function talkBox(comment: Comment, start: number, end: number): NoteBox {
+  // 本人とAIのやりとりを、書いた人の名前を付けて並べる
   const comments = comment.やりとり.map(({ だれ, 文 }) => shownComment(TALKERS[だれ] ?? だれ, new vscode.MarkdownString(文)));
+
+  // やりとりが増えても同じ枠を使い続けられるように、枠をコメントの番号で見分ける
   return { key: `コメント${comment.番号}`, start, end, comments, talk: comment };
 }
 

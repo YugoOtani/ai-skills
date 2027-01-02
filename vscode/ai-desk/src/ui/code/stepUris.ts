@@ -18,6 +18,7 @@ export const stepAt = (view: PlanView, uri: vscode.Uri): Step | undefined => vie
 
 /** 採否ごとの、差分の右側のURI。エディタの右上に出すアイコンを決める */
 export function urisByDecision(view: PlanView | undefined, comments: Comment[]): Record<Decision, string[]> {
+  // 断片の差分を、未決・採用・不採用に分ける
   const urisOf = (wanted: Decision) => (view?.手順 ?? []).filter((step) => decisionOf(step, view!, comments) === wanted).flatMap((step) => afterUris(view!, step));
   return { 未決: urisOf("未決"), 採用: urisOf("採用"), 不採用: urisOf("不採用") };
 }

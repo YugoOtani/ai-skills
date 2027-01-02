@@ -25,8 +25,11 @@ export interface Terms {
 }
 
 export function termsOf(onboarding: any): Terms {
+  // 印のない文から探す用語を、コードに出る名前を除いたドメインの用語に限る
   const kinds: [string, [string, string][]][] = Object.entries(onboarding?.用語集 ?? {});
   const domain = kinds.filter(([kind]) => kind !== CODE_NAMES).flatMap(([, rows]) => rows.map(([name]) => plain(name)));
+
+  // 用語の意味を、用語集のすべての語から引けるようにする
   return { all: new Map(kinds.flatMap(([, rows]) => rows.map(([name, meaning]) => [plain(name), meaning] as const))), domain };
 }
 
@@ -44,7 +47,10 @@ export class TextWriter {
 
   /** before は前に見た中身。初めて見る画面なら渡さない。ownTexts は本人が書き換えた文 */
   constructor(private readonly terms: Terms, before?: unknown, ownTexts: string[] = []) {
+    // 前に見た文と本人が書き換えた文を、変わった文とみなさないようにする
     this.known = before === undefined ? undefined : new Set([...stringsIn(before), ...ownTexts]);
+
+    // 文の中の用語を、短い用語が長い用語の一部だけに当たらないように、長い用語から先に見つける
     const longestFirst = [...terms.domain].sort((a, b) => b.length - a.length);
     this.domainPattern = longestFirst.length ? new RegExp(`(${longestFirst.map(regexpQuote).join("|")})`) : NEVER;
   }
@@ -86,8 +92,11 @@ export class TextWriter {
   }
 
   private firstTime(piece: string): string {
+    // 画面にもう印を付けた用語と、用語でない文には、印を付けない
     const meaning = this.terms.domain.includes(piece) && !this.linked.has(piece) ? this.terms.all.get(piece) : undefined;
     if (!meaning) return escapeHtml(piece);
+
+    // 画面に初めて出てきた用語に、意味を見られる印を付ける
     this.linked.add(piece);
     return termHtml(escapeHtml(piece), meaning);
   }

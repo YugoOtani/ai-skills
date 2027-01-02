@@ -45,6 +45,7 @@ export class ExplainedCode {
   constructor(private readonly root: string, private readonly lines: DocumentLines) {}
 
   replace(explained: Explained | undefined): void {
+    // 利用者が場面や処理を開いているときは、コードの説明をその範囲のものに絞る
     const remarks = remarksOf(explained?.tasks);
     this.explained = explained;
     this.remarks = explained?.focus ? within(explained.focus, remarks) : remarks;
@@ -56,19 +57,25 @@ export class ExplainedCode {
 
   /** 説明が1つでもあるファイルの、絶対パス */
   get files(): string[] {
+    // 説明、残した質問、コメント、採用した断片のwhyのどれかがあるファイルを集める
     const files = [
       ...this.remarks.map((remark) => remark.file),
       ...this.notesIn(false).map(({ place }) => place.file),
       ...this.commentsIn(CODE).map((comment) => comment.場所.ファイル!),
       ...this.adopted.map((why) => why.base.file),
     ];
+
+    // 説明のあるファイルを、エディタで開いているファイルと比べられる絶対パスで表す
     return [...new Set(files)].map((file) => vscode.Uri.joinPath(vscode.Uri.file(this.root), file).fsPath);
   }
 
   /** 新しく付けるコメントの場所。行は0始まり */
   placeOf(document: vscode.TextDocument, first: number, last: number): CommentPlace {
+    // 今のコードに付けるコメントの場所を、ファイル、行、その行の文で表す
     const at = { ファイル: this.fileOf(document)!, 行: [first + 1, last + 1] as [number, number], 文: textOfLines(document, first, last) };
     if (!isPlan(document)) return { 画面: CODE, ...at };
+
+    // 計画の差分に付けるコメントには、開いている断片と、変更前と変更後のどちらの側かも残す
     return { 画面: PLAN_CODE, キー: this.step?.key ?? "", ...at, ...(isBeforeSide(document.uri) ? { 側: "前" as const } : {}) };
   }
 
@@ -79,9 +86,12 @@ export class ExplainedCode {
 
   /** コードが変わっていない行の説明だけを、今の行番号で返す */
   private async located(document: vscode.TextDocument): Promise<LocatedRemark[]> {
+    // 開いているファイルに付く説明に絞る
     const file = this.fileOf(document);
     const remarks = isFile(document) ? this.remarks.filter((remark) => remark.file === file) : [];
     if (!remarks.length) return [];
+
+    // 説明を、コードが今ある行に付ける。書き換えられたか消えた行の説明は出さない
     const map = await this.lines.map(document, { work: this.root, revision: this.explained!.tasks.コミット, file: file! });
     return remarks.flatMap((remark) => {
       const lineNow = map.lineNow(remark.line);
@@ -91,25 +101,31 @@ export class ExplainedCode {
 
   // ---- 枠 ----
   async entriesIn(document: vscode.TextDocument): Promise<BoxEntry[]> {
+    // 行の下の枠に、例とwhy、計画の差分のwhy、採用した断片のwhy、残した質問を出す
     const remarkEntries = await this.remarkEntries(document);
     const stepEntries = this.stepEntries(document);
     return [...remarkEntries, ...stepEntries, ...(await this.adoptedEntries(document)), ...this.noteEntries(document)];
   }
 
   private async remarkEntries(document: vscode.TextDocument): Promise<BoxEntry[]> {
+    // 既存のコードの例とwhyを、その場で書き換えられる説明として枠に入れる
     const inBox = (await this.located(document)).filter((remark) => IN_BOX.includes(remark.kind));
     return inBox.map(({ kind, lineNow, text, origin }) => ({ start: lineNow, end: lineNow, comment: whyComment(new vscode.MarkdownString(text), { source: "タスク", origin: origin! }, kind) }));
   }
 
   private stepEntries(document: vscode.TextDocument): BoxEntry[] {
+    // 今開いている差分にだけ、断片を変更した理由を出す
     const whys = this.step?.uri === document.uri.toString() ? this.step.whys : [];
     return whys.map(({ start, end, body, origin }) => ({ start, end, comment: whyComment(body, { source: "計画", origin }) }));
   }
 
   /** 断片ごとに元のファイルが違う。Gitをたくさん同時に動かさないように、1つずつ突き合わせる */
   private async adoptedEntries(document: vscode.TextDocument): Promise<BoxEntry[]> {
+    // 採用した断片のwhyを、リポジトリの普通のファイルにだけ出す
     const file = isFile(document) ? this.fileOf(document) : undefined;
     const entries: BoxEntry[] = [];
+
+    // 採用したあとに1行でも変わったコードには、whyを出さない
     for (const { base, start, end, body, origin } of this.adopted.filter((why) => why.base.file === file)) {
       const range = (await this.lines.map(document, base)).wholeNow(start, end);
       if (range) entries.push({ start: range[0], end: range[1], comment: whyComment(body, { source: "計画", origin }) });
@@ -118,8 +134,11 @@ export class ExplainedCode {
   }
 
   private noteEntries(document: vscode.TextDocument): BoxEntry[] {
+    // 開いているファイルか計画の差分に付いた、残した質問に絞る
     const file = this.fileOf(document);
     const placed = this.notesIn(isPlan(document)).filter(({ place }) => place.file === file);
+
+    // 質問を付けた文が今ある行に、質問と答えを出す。文がなくなった質問は出さない
     const lines = placed.length ? linesOf(document) : [];
     return placed.flatMap(({ note, place }) => {
       const line = findBlock(lines, note.文, place.start);
@@ -129,8 +148,11 @@ export class ExplainedCode {
 
   // ---- コメントの枠 ----
   talkBoxesIn(document: vscode.TextDocument): NoteBox[] {
+    // 開いているファイルに付いたコメントに絞る
     const comments = this.commentsOnSide(document);
     const lines = comments.length ? linesOf(document) : [];
+
+    // コメントを付けた文が今ある行に、やりとりを出す
     return comments.flatMap((comment) => {
       const [first, last] = comment.場所.行!;
       const start = this.talkStart(document, comment, lines);
@@ -140,8 +162,11 @@ export class ExplainedCode {
 
   /** 計画の差分なら、付けた側だけに出す */
   private commentsOnSide(document: vscode.TextDocument): Comment[] {
+    // 計画の差分では、変更前と変更後のうち、コメントを付けた側だけを対象にする
     const file = this.fileOf(document);
     const isSide = ({ 場所 }: Comment) => !isPlan(document) || isBeforeSide(document.uri) === (場所.側 === "前");
+
+    // 開いているファイルに付いたコメントを、今のコードのものと計画の差分のもので分ける
     return this.commentsIn(isPlan(document) ? PLAN_CODE : CODE).filter((comment) => comment.場所.ファイル === file && isSide(comment));
   }
 
@@ -163,6 +188,7 @@ export class ExplainedCode {
 
   /** 残した質問のうち、今のコードか、計画の差分に付いたもの */
   private notesIn(isPlanNote: boolean) {
+    // 残した質問のうち、今のコードか計画の差分の、指定されたほうに付いたものに絞る
     const { feature, notes } = this.explained ?? { feature: "", notes: [] };
     return notes.flatMap((note) => {
       const place = codePlaceOf(note, feature);

@@ -23,9 +23,12 @@ export class DeskLists implements vscode.Disposable {
   private readonly decorations: vscode.Disposable;
 
   constructor(private readonly store: ArtifactStore, private readonly selection: FeatureSelection) {
+    // 「機能」「リポジトリ」「コメント」の3つの欄に出す中身を用意する
     this.screens = new ScreenTree(store, selection);
     this.repository = new RepositoryTree(store);
     this.comments = new CommentTree(store, selection);
+
+    // 3つの欄を左の一覧に出し、行に未読などの印を付けられるようにする
     this.screenView = vscode.window.createTreeView("aiDesk.screens", { treeDataProvider: this.screens });
     this.repositoryView = vscode.window.createTreeView("aiDesk.repository", { treeDataProvider: this.repository });
     this.commentView = vscode.window.createTreeView("aiDesk.comments", { treeDataProvider: this.comments });
@@ -41,10 +44,15 @@ export class DeskLists implements vscode.Disposable {
   }
 
   refresh(): void {
+    // 3つの欄を、今の成果物とコメントに合わせる
     this.showTitle();
     [this.screens, this.repository, this.comments].forEach((tree) => tree.refresh());
+
+    // 機能があるか、機能を選んでいるかに合わせて、一覧の案内とアイコンを切り替える
     setContext(HAS_FEATURES, this.store.names.length > 0);
     setContext(HAS_SELECTED_FEATURE, this.selection.feature !== undefined);
+
+    // ほかの機能の未読、コードに付いた返事、未対応のコメントがあることを、欄の名前の横で知らせる
     this.showFeatureErrands();
     this.showCommentErrands();
   }
@@ -65,14 +73,18 @@ export class DeskLists implements vscode.Disposable {
 
   /** ほかの機能の未読と、コードに付いた返事 */
   private showFeatureErrands(): void {
+    // ほかの機能の未読と、コードに付いたまだ見ていない返事があるかを調べる
     const isOtherUnread = hasOtherUnread(this.store, this.selection.feature);
     const hasCodeReply = newCodeReplies(this.store, this.selection.feature).length > 0;
+
+    // 未読か返事があれば、「機能」欄の上にそれを開くアイコンを出し、欄の名前の横にも印を出す
     setContext(OTHER_UNREAD, isOtherUnread);
     setContext(HAS_CODE_REPLY, hasCodeReply);
     this.screenView.description = isOtherUnread || hasCodeReply ? DOT : undefined;
   }
 
   private showCommentErrands(): void {
+    // 未対応のコメントがあれば、AIに頼むアイコンと、「コメント」欄の名前の横の印を出す
     const hasOpenComments = this.namesToSend.length > 0;
     setContext(HAS_OPEN_COMMENTS, hasOpenComments);
     this.commentView.description = hasOpenComments ? DOT : undefined;
