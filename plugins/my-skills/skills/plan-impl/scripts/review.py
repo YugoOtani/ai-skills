@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """計画の採否を、リポジトリと review.json に反映する。できない操作は、理由を出して終了コード1で終わる
   review.py view     計画フォルダ            画面に出すデータをJSONで出す
+  review.py list     計画フォルダ            手順ごとの印と採否、図の問題だけをJSONで出す
   review.py adopt    計画フォルダ 印 …       採用してリポジトリに当てる
   review.py withdraw 計画フォルダ 印         採用を取り消す
   review.py replace  計画フォルダ 下書き     作り直した計画に差し替える
-印は、view が出す手順ごとの「印」"""
+印は、list が出す手順ごとの「印」"""
 import argparse, fcntl, json, os, shutil, sys
 from contextlib import contextmanager
 from pathlib import Path
@@ -18,6 +19,8 @@ RECORD = "review.json"
 DECISIONS, KIND, ADOPTED = "判断", "種類", "採用"
 PLAN_FILES = ("plan.json", "plan.md", plan_impl.WHYS, plan_impl.EXAMPLES, SCENES)
 APPLIED_FIRST = "先に当てる"
+LISTED = ("番号", "印", "変更内容", APPLIED_FIRST)
+DIAGRAM_PROBLEMS = "図の問題"
 
 
 class Refused(Exception):
@@ -89,13 +92,23 @@ def apply_step(plan, work, step, back=False):
 
 
 # ---- 操作 ----
-def view(args):
-    head = read_head(args.plan)
+def view_of(plan):
+    head = read_head(plan)
     spec = Path(head["仕様"]) if head.get("仕様") else None
-    shown = load_view(args.plan, Path(head["作業場所"]), spec)
+    shown = load_view(plan, Path(head["作業場所"]), spec)
     current = {step["印"] for step in shown["手順"]}
-    adopted = [key for key in adopted_keys(args.plan) if key in current]
-    print(json.dumps({**shown, "リポジトリ": str(repo_of(args.plan)), ADOPTED: adopted}, ensure_ascii=False))
+    return {**shown, "リポジトリ": str(repo_of(plan)), ADOPTED: [key for key in adopted_keys(plan) if key in current]}
+
+
+def view(args):
+    print(json.dumps(view_of(args.plan), ensure_ascii=False))
+
+
+def show_list(args):
+    """採用に要るものだけ。番号が view とずれないように、view のデータから選ぶ"""
+    shown = view_of(args.plan)
+    steps = [{**{name: step[name] for name in LISTED}, "採用済み": step["印"] in shown[ADOPTED]} for step in shown["手順"]]
+    print(json.dumps({"手順": steps, DIAGRAM_PROBLEMS: shown[DIAGRAM_PROBLEMS]}, ensure_ascii=False))
 
 
 def check_needs(chosen, steps, adopted):
@@ -160,7 +173,7 @@ def copy_plan(draft, plan):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name, run in (("view", view), ("adopt", adopt), ("withdraw", withdraw), ("replace", replace)):
+    for name, run in (("view", view), ("list", show_list), ("adopt", adopt), ("withdraw", withdraw), ("replace", replace)):
         one = commands.add_parser(name)
         one.add_argument("plan", type=Path)
         one.set_defaults(run=run)
@@ -171,7 +184,7 @@ def main():
     try:
         if not args.plan.is_dir():
             raise Refused(f"{args.plan} がない")
-        if args.command == "view":
+        if args.command in ("view", "list"):
             args.run(args)
             return
         with only_one(args.plan):

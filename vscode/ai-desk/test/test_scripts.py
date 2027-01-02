@@ -325,6 +325,34 @@ class ReviewPlan(InTemporaryFolder):
         needed = {step["変更内容"]: step["先に当てる"] for step in self.view()["手順"]}
         self.assertEqual([needed[title] for title in self.TITLES], [[], [self.TITLES[0]], []])
 
+    def list(self):
+        done = self.review("list")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout, json.loads(done.stdout)
+
+    def test_list_has_only_what_adopting_needs(self):
+        """番号と印は view と同じ。差分、例、why、図のコードは出さない"""
+        self.make_code()
+        self.assertEqual(self.build_notes([{"what": "// 数", "例": "例の文"}], [{"文": "n: u8,", "なぜ": "whyの文"}]).returncode, 0)
+        arrow = {"から": "甲", "へ": "乙", "すること": "足す", "ファイル": "b.rs", "先頭": "fn f() {"}
+        write(self.plan / "scenes.json", {"型": [], "場面": [{"場面": "場面", "登場": ["甲", "乙"], "手順": [arrow]}]})
+        view = self.view()
+        self.assertEqual((view["図の問題"], view["場面"][0]["手順"][0]["コード"][0]), ([], "fn f() {"))
+        first = self.keys_of(view)[0]
+        self.assertEqual(self.review("adopt", first).returncode, 0)
+        text, shown = self.list()
+        names = ("番号", "印", "変更内容", "先に当てる")
+        expected = [{**{name: step[name] for name in names}, "採用済み": step["印"] == first} for step in view["手順"]]
+        self.assertEqual(shown, {"手順": expected, "図の問題": []})
+        for hidden in ("n: u8", "fn f()", "例の文", "whyの文", "@@"):
+            self.assertNotIn(hidden, text)
+
+    def test_list_shows_problems_in_the_diagram(self):
+        write(self.plan / "scenes.json", {"型": []})
+        problems = self.view()["図の問題"]
+        self.assertTrue(problems)
+        self.assertEqual(self.list()[1]["図の問題"], problems)
+
     def test_adopt_and_withdraw(self):
         first, second, third = self.keys
         self.assertIn(self.TITLES[0], self.refused("adopt", second))

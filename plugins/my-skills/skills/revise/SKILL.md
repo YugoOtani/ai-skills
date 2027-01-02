@@ -84,7 +84,7 @@ whatか例を足すか直したら、`taskify` でも `plan-impl` でも、同�
 
 ## 検査エラーを直して、と頼まれたら
 
-1. `desk.py build` でエラーを出す。計画なら `python3 ../plan-impl/scripts/review.py view <計画フォルダ>`
+1. `desk.py build` でエラーを出す。計画なら `python3 <このスキル>/../plan-impl/scripts/review.py list <計画フォルダ>` の `図の問題` を見る。終了コード1なら、標準エラーに出た理由を見る
 2. 検査を通すために情報を消したり、別の欄に押し込んだりしない。直し方で意味が変わるなら聞く
 3. エラーがなくなるまで繰り返し、変えたところだけを伝える
 
