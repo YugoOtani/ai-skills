@@ -377,32 +377,70 @@ review.py replace  <計画> <下書き>   作り直した計画に差し替え�
 
 置き場所は `ai-skills` の `vscode/ai-desk`。今の `vscode/plan-review` を作り変え、名前も変える。
 
+`src/` は、層で分け、その中を機能で分ける。
+
+- `domain/`：成果物、コメント、計画、コードの行、編集、依頼文の決まり。VS Codeに触らない
+- `html/`：画面のHTMLと図のSVGの組み立て。VS Codeに触らない
+- `ui/`：VS Codeとのやり取り。`desk/` が組み立て、`lists/` が左の一覧、`screen/` が成果物の画面、`code/` がコードの列
+
+読み込みは `ui` → `html` → `domain` の向きだけにする。
+
 | ファイル | 役割 |
 | --- | --- |
-| `extension.ts` | 全体の組み立てと、コマンドの登録 |
-| `store.ts` | `.ai/` の読み込み、変化の監視、検査の呼び出し、最後に正しかった内容の保持 |
-| `screens.ts` | JSONを画面と項目に分ける |
-| `record.ts` | 見た中身と片付けた機能の記録 |
-| `status.ts` | 未作成・未読・古い・問題ありの判定 |
-| `tree.ts`、`picker.ts` | 左の一覧（`TreeView`）と、機能の選択リスト |
-| `exclude.ts` | `.ai/` をGitの対象から外す |
-| `panel.ts` | 成果物の画面（`WebviewPanel` 1枚）とのやり取り |
-| `display.ts` | 今どの画面を出しているか。開いたことの記録と、変わった文の判定 |
-| `screens/` | 画面ごとの表示(HTMLの組み立て)。仕様、観点、説明文、図、計画、リポジトリの解説 |
-| `edit.ts` | その場の編集の保存、ぶつかりの確認 |
-| `textPath.ts` | JSONの中の1つの文を指す道順。項目が増えたり並び替わったりしても、同じ文を探し直す |
-| `comments.ts` | コメントの読み書き |
-| `commentList.ts` | 「コメント」欄の並べ方と、行に出す文 |
-| `notes.ts` | コードのそばの説明の表示と切り替え |
-| `remarks.ts`、`keptNotes.ts` | タスクのJSONと `ui/notes` から、行に付ける説明を取り出す |
-| `lineMap.ts`、`baseText.ts`、`lines.ts` | 元のファイルと今のファイルの行の突き合わせ |
-| `arrows.ts` | カーソルの位置に当たる矢印 |
-| `code.ts`、`uris.ts` | 今のコードか差分を、成果物の画面の右に開く。画面がなければ左の列に開く |
-| `request.ts` | ターミナルに入れる文の組み立てと、先に要るものの判定 |
-| `requestFile.ts` | 複数行の依頼文の保存 |
-| `terminal.ts` | 文をターミナルに入れる |
-| `plan.ts`、`reader.ts` | 計画の形と、どの断片を読んでいるか |
-| `decisions.ts` | 断片の採否の判定、不採用の記録 |
+| `extension.ts` | 拡張の入口。`.ai/` のあるフォルダを探して `Desk` を始める |
+| `domain/shared/jsonFile.ts` | JSONと文のファイルの読み書き |
+| `domain/artifacts/artifactStore.ts` | 成果物の読み込みと検査の呼び出し、最後に正しかった内容の保持 |
+| `domain/artifacts/aiFolder.ts` | `.ai/` の中のファイルの場所と、機能の名前。変わったファイルから読み直すものを決める |
+| `domain/artifacts/skillScripts.ts` | スキルのスクリプトの実行 |
+| `domain/artifacts/screenCatalog.ts` | 画面の一覧。JSONを画面と項目に分ける |
+| `domain/artifacts/screenStatus.ts` | 未作成・未読・古い・問題ありの判定 |
+| `domain/artifacts/seenRecord.ts` | 見た中身と片付けた機能の記録 |
+| `domain/artifacts/unseenItems.ts` | 一覧の上の丸で知らせる、ほかの機能の未読とコードに付いた返事 |
+| `domain/artifacts/gitExclude.ts` | `.ai/` をGitの対象から外す |
+| `domain/comments/commentFile.ts` | コメントの読み書きと、まだ見ていない返事の判定 |
+| `domain/comments/commentList.ts` | 「コメント」欄の並べ方と、行に出す文 |
+| `domain/comments/keptNoteFile.ts` | 残した質問の読み書き |
+| `domain/plan/planView.ts` | 計画の形 |
+| `domain/plan/planReader.ts` | どの断片を読んでいるか |
+| `domain/plan/stepDecisions.ts` | 断片の採否の判定と、不採用の記録。採用は `plan-impl` の `review.py` が行う |
+| `domain/code/codePlace.ts` | コードの中の範囲と、その書き方 |
+| `domain/code/codeRemarks.ts` | タスクのJSONから、行に付ける説明（what、例、why、壊しやすいところ）を取り出す |
+| `domain/code/committedFile.ts` | コミットの時点のファイルを読む |
+| `domain/code/lineMap.ts`、`lineDiff.ts` | 元のファイルと今のファイルの行の突き合わせ |
+| `domain/editing/textEdit.ts` | その場の編集の保存、ぶつかりの確認 |
+| `domain/editing/editDraft.ts`、`artifactCheck.ts` | 検査のための写しと、写しの検査 |
+| `domain/editing/editFollowUp.ts` | 保存したあとの、見た中身とコメントの場所の直し |
+| `domain/editing/textPath.ts` | JSONの中の1つの文を指す道順。項目が増えたり並び替わったりしても、同じ文を探し直す |
+| `domain/editing/testChoice.ts` | テスト観点で選んだ案の保存 |
+| `domain/requests/terminalText.ts` | ターミナルに入れる文の組み立て |
+| `domain/requests/prerequisites.ts` | 作る前に要るもののうち、足りないものの判定 |
+| `domain/requests/requestFile.ts` | 複数行の依頼文の保存 |
+| `html/documentHtml.ts`、`planHtml.ts`、`repositoryHtml.ts` | 画面ごとのHTML。仕様やタスクの文、計画、リポジトリの解説 |
+| `html/sequenceSvg.ts`、`boxesSvg.ts` | シーケンス図と、箱と矢印の図 |
+| `html/textWriter.ts` | 用語と変わった文の印、書き換えられる文の印 |
+| `ui/desk/desk.ts` | 全体の組み立てとコマンドの登録。変化があったら表示を新しくする |
+| `ui/desk/aiFolderWatcher.ts` | `.ai/` の変化の監視 |
+| `ui/desk/saveQueue.ts` | 書き換えと採否の保存を、1つずつ順に行う |
+| `ui/desk/stepActions.ts`、`commentActions.ts` | 断片の採否と、コメントの操作 |
+| `ui/desk/terminalRequests.ts`、`selectedCode.ts`、`terminal.ts` | AIへの頼みごとと質問を、ターミナルに入れる |
+| `ui/lists/deskLists.ts` | 左の3つの欄の更新と、行を選んだ状態にすること |
+| `ui/lists/screenTree.ts`、`repositoryTree.ts`、`commentTree.ts` | 「機能」「リポジトリ」「コメント」の各欄（`TreeView`） |
+| `ui/lists/statusDecoration.ts` | 一覧の行に付ける点と印 |
+| `ui/lists/featurePicker.ts` | 機能の選択リスト |
+| `ui/screen/screenDisplay.ts` | 今どの画面を出しているか。開く・移る・押されたときの動き |
+| `ui/screen/openedScreen.ts`、`planReading.ts` | 開いている画面の状態と、計画をどこまで読んだか |
+| `ui/screen/shownScreen.ts`、`commentedScreen.ts` | 画面の種類と呼び名。コメントを付けた画面を探す |
+| `ui/screen/shownContent.ts`、`screenPages.ts` | 画面に出す中身の取り出しと、パネルに送る形への組み立て |
+| `ui/screen/screenPanel.ts`、`press.ts` | 成果物の画面（`WebviewPanel` 1枚）とのやり取りと、届く操作の形 |
+| `ui/screen/arrowPlaces.ts` | カーソルの位置に当たる矢印 |
+| `ui/code/codePane.ts` | 今のコードか差分を、成果物の画面の右に開く。画面がなければ左の列に開く |
+| `ui/code/codeNotes.ts` | コードのそばの説明の表示と切り替え |
+| `ui/code/explainedCode.ts` | コードのそばに出す説明を集め、付ける行を決める |
+| `ui/code/noteBoxes.ts`、`noteThreads.ts` | 行の下の枠の中身と、枠を作る・動かす・消すこと |
+| `ui/code/whyEdits.ts`、`whatInput.ts` | whyと例、whatの書き換え |
+| `ui/code/stepWhys.ts`、`stepUris.ts` | 計画の断片に付くwhyと、差分のURI |
+| `ui/code/documentLines.ts`、`documentUris.ts`、`selectedLines.ts` | 開いているファイルの行の突き合わせ、ファイルの場所、選んでいる行 |
+| `ui/shared/contextKeys.ts`、`errorReport.ts`、`featureSelection.ts` | `when` で使う印、失敗の知らせ、選んでいる機能 |
 
 ### 作る順番
 
